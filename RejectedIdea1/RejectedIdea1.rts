@@ -1,0 +1,137 @@
+Notes:
+	Rejected idea #1: Andreas Clenow's "time return" trend model on futures (Trading Evolved, ch.16).
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, contract lists, date ranges, roll schedules or cost assumptions.
+
+	THE IDEA
+	Once a month, on the close of each market's first trading day of the month:
+	  - go (or stay) LONG if the close is above the close 250 bars ago AND above the close 125 bars ago
+	    (roughly 12 and 6 months);
+	  - go (or stay) SHORT if the close is below both;
+	  - close an open position if either condition fails (a long exits if the close is below either
+	    level; a short exits if the close is above either level). Otherwise do nothing until next month.
+	Position size is set once, at entry, and held until exit (as in the book's source code):
+	  contracts = riskF x capital / (60-day standard deviation of daily price changes x point value).
+	Orders are placed on the signal-day close and filled at the next bar's open (RealTest default for
+	EntrySetup / ExitRule), so no signal uses data that would not have been known at the time.
+
+	DATA
+	Norgate Data back-adjusted continuous futures (the _CCB symbols), daily bars. 81 contracts are imported
+	(equity indices, bonds, currencies, energy, metals, agriculturals, softs, livestock); short-rate
+	contracts ZQ, SR3, YIB, YIR and the mini-JGB SJB are imported but never traded (too costly per unit of risk).
+	Indicators use data from 1998-01-01; the test runs 2003-01-02 to 2026-11-23.
+	Account currency AUD. Capital is a FIXED AUD 25m (cap0 = AccountSize), not compounded: each position is
+	sized from cap0, converted into the contract's own currency with Norgate XXXUSD FX rates.
+	The FX series are imported with the {//} tag so that they do not add dates to the test calendar.
+
+	POSITION SCALE
+	Clenow's book uses riskF = 0.001 (0.1% of capital per daily standard deviation). Across this 76-market
+	universe that runs at about 42% annual volatility. This script uses riskF = 0.00024, which scales every
+	position down by the same factor so the long + short portfolio runs at about 10% annual volatility.
+	Signals, entries and exits are unchanged, and Sharpe does not depend on the scale.
+	Set riskF to 0.001 to see the book's leverage.
+
+	COSTS (Interactive Brokers style micro-contract costs)
+	  Commission: USD 0.62 per micro contract = USD 6.20 per full-contract equivalent, per side, converted
+	    into the instrument currency. Positions are rounded to 0.1 contract (QtyRound 0.1), i.e. full
+	    contracts traded in micro-sized steps.
+	  Slippage: 1 tick per fill.
+	  Roll cost (charged by RealTest on Norgate roll dates): 2 ticks + 2 commissions per contract per roll.
+	  Set the parameter costOn to 0 to see gross (cost-free) results.
+
+	SWITCHES (Parameters)
+	  longOnly = 0 runs long + short (the model as published); longOnly = 1 runs the long side only.
+
+	READING RESULTS
+	  The test is non-compounded with a constant AUD 25m starting equity, so in RealTest's summary row
+	  ROR is the average annual return on AUD 25m and MaxDD is the largest peak-to-trough loss as a
+	  percentage of the AUD 25m starting equity. Expected figures are in README.md.
+
+	TO RUN
+	  Requires RealTest and a Norgate Data futures subscription (Norgate Data Updater running).
+	  Open this script, run Import (creates RejectedIdea1.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	// --- 81 back-adjusted continuous contracts (indices, bonds, short rates, FX, energy, metals, ags, softs, meats)
+	IncludeList:	&ES_CCB, &NQ_CCB, &YM_CCB, &RTY_CCB, &EMD_CCB, &NKD_CCB, &HSI_CCB, &FDAX_CCB, &FESX_CCB, &FSMI_CCB, &FCE_CCB, &LFT_CCB, &SXF_CCB, &YAP_CCB, &KOS_CCB, &ZT_CCB, &ZF_CCB, &ZN_CCB, &ZB_CCB, &TN_CCB, &UB_CCB, &FGBS_CCB, &FGBM_CCB, &FGBL_CCB, &FGBX_CCB {"FUT"}
+	IncludeList:	&FOAT_CCB, &FBTP_CCB, &CGB_CCB, &SJB_CCB, &ZQ_CCB, &SR3_CCB, &LLG_CCB, &YXT_CCB, &YYT_CCB, &YIB_CCB, &YIR_CCB, &6A_CCB, &6B_CCB, &6C_CCB, &6E_CCB, &6J_CCB, &6M_CCB, &6N_CCB, &6S_CCB, &DX_CCB, &VX_CCB, &CL_CCB, &NG_CCB, &HO_CCB, &RB_CCB, &BRN_CCB {"FUT"}
+	IncludeList:	&GAS_CCB, &EUA_CCB, &GC_CCB, &SI_CCB, &HG_CCB, &PL_CCB, &PA_CCB, &ZC_CCB, &ZS_CCB, &ZW_CCB, &ZM_CCB, &ZL_CCB, &KE_CCB, &ZO_CCB, &ZR_CCB, &MWE_CCB, &RS_CCB, &LE_CCB, &HE_CCB, &GF_CCB, &DC_CCB, &CC_CCB, &CT_CCB, &KC_CCB, &SB_CCB, &OJ_CCB, &LBR_CCB {"FUT"}
+	IncludeList:	&LRC_CCB, &LCC_CCB, &LSU_CCB {"FUT"}
+	// --- FX rates for AUD conversion; {//} keeps them out of the test calendar
+	IncludeList:	AUDUSD, CADUSD, EURUSD, GBPUSD, JPYUSD, CHFUSD, HKDUSD, KRWUSD, SGDUSD, NZDUSD {"FX"//}
+	StartDate:	1998-01-01
+	EndDate:	2026-11-23
+	SaveAs:	RejectedIdea1.rtd
+
+Settings:
+	DataFile:	RejectedIdea1.rtd
+	StartDate:	2003-01-02
+	EndDate:	2026-11-23
+	BarSize:	Daily
+	AccountSize:	25000000	// = cap0, so RealTest's percentage stats are on the sizing capital
+	Currency:	AUD
+	AccountType:	Margin
+	TestName:	"Rejected idea #1"
+	SaveTestListAs:	?scriptpath?/RejectedIdea1_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea1_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea1_equity.csv
+
+Parameters:
+	cap0:	25000000	// fixed capital in AUD used for sizing (not compounded); keep equal to AccountSize
+	riskF:	0.00024	// position scale: about 10% annual vol for long + short (Clenow's book: 0.001, about 42% vol)
+	lbL:	250	// long look-back in bars (~12 months)
+	lbS:	125	// short look-back in bars (~6 months)
+	volN:	60	// bars for the standard deviation of daily price changes
+	costOn:	1	// 1 = net of costs, 0 = gross (no commission, slippage or roll cost)
+	longOnly:	0	// 0 = long + short (as published), 1 = long side only
+
+Data:
+	// a back-adjusted continuous future from the import above
+	isF:	InList("FUT")
+	// contracts imported but excluded from trading (short rates and mini-JGB)
+	noTrade:	?Symbol="&ZQ_CCB" or ?Symbol="&SR3_CCB" or ?Symbol="&YIB_CCB" or ?Symbol="&YIR_CCB" or ?Symbol="&SJB_CCB"
+	// volatility: std dev of daily price changes in price points (back-adjusted, so roll gaps are removed)
+	sdP:	StdDev(C - C[1], volN)
+	// AUD -> instrument currency: AUD in USD, divided by the instrument currency in USD (1 for USD contracts)
+	audusd:	Extern($AUDUSD, C)
+	ccyUSD:	iif(?Currency="EUR", Extern($EURUSD, C), iif(?Currency="GBP", Extern($GBPUSD, C), iif(?Currency="JPY", Extern($JPYUSD, C), iif(?Currency="CHF", Extern($CHFUSD, C), iif(?Currency="CAD", Extern($CADUSD, C), iif(?Currency="AUD", Extern($AUDUSD, C), iif(?Currency="HKD", Extern($HKDUSD, C), iif(?Currency="KRW", Extern($KRWUSD, C), iif(?Currency="SGD", Extern($SGDUSD, C), iif(?Currency="NZD", Extern($NZDUSD, C), 1))))))))))
+	aud2c:	audusd / ccyUSD
+	// USD -> instrument currency, used to convert the USD commission into the currency RealTest charges it in
+	usd2c:	NoNan(1 / ccyUSD, 1)
+	// tradable: enough history for the 250-bar look-back and a valid volatility
+	ok:	NoNan(isF and not noTrade and BarNum > 300 and sdP > 0 and PointValue > 0 and TickSize > 0, 0)
+	// first bar of a new calendar month for THIS market (its own bars, so exchange holidays are handled)
+	isMS:	Month <> Month[1]
+	// the time-return conditions
+	upT:	C > C[lbL] and C > C[lbS]
+	dnT:	C < C[lbL] and C < C[lbS]
+	// contracts: risk x capital (in instrument currency) / (std of daily change x point value)
+	qty:	NoNan(cap0 * aud2c * riskF / (sdP * PointValue), 0)
+
+Template: base
+	QtyRound:	0.1	// 0.1 contract steps = micro-contract granularity on a full-size contract
+	AllowMissingBar:	True	// fill a month-start order on the next available bar even after an exchange holiday
+	Commission:	costOn * 0.62 * (Contracts / 0.1) * usd2c	// USD 0.62 per micro, in instrument currency
+	Slippage:	costOn * TickSize	// 1 tick per fill, in price points
+	RollCost:	costOn * Contracts * (2 * TickSize * PointValue + 2 * 6.20 * usd2c)	// 2 ticks + 2 commissions per roll
+	Collateral:	InfoMargin * FxRatio
+	MinFreeCash:	0
+	Compounded:	False
+	MaxPositions:	200
+
+Strategy:	TR_Long
+	Using:	base
+	Side:	Long
+	Quantity:	qty
+	EntrySetup:	ok and isMS and upT
+	ExitRule:	isMS and (C < C[lbL] or C < C[lbS])
+
+Strategy:	TR_Short
+	Using:	base
+	Side:	Short
+	Quantity:	qty
+	EntrySetup:	ok and isMS and dnT and longOnly = 0
+	ExitRule:	isMS and (C > C[lbL] or C > C[lbS])

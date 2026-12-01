@@ -1,0 +1,156 @@
+Notes:
+	Rejected idea #2: Rob Carver's AFTS strategy 11 (trend + carry) on futures, standalone test.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Results will differ with other data vendors, contract lists, date ranges, or cost assumptions.
+
+	What it does. A continuous, volatility-scaled futures system. 60% of the forecast is an equal mix of four EWMAC
+	trend speeds (8/32, 16/64, 32/128, 64/256) with AFTS forecast scalars 5.95, 4.10, 2.79, 1.91,
+	capped at +/-20, then scaled by an FDM of 1.13. 40% is a carry forecast from realised roll yield
+	(back-adjusted minus unadjusted 126-day change, 20-day average, scalar 30), also capped at +/-20.
+	The blend is 1.25 * (0.6 * trend + 0.4 * carry), capped again. Positions target 20% annual vol,
+	equal instrument weights, IDM 2.5, average forecast of 10. Signals are taken on the daily close
+	and filled at the next open (RealTest default). Capital is a fixed notional (cap0), not compounded.
+
+	Data source is Norgate back-adjusted continuous futures (_CCB), daily bars. Indicators use data from
+	1998-01-01. The test runs 2003-01-02 to 2026-11-23. Account currency is AUD, with FX conversion
+	from Norgate XXXUSD rates. Short-rate / STIR contracts (ZQ, SR3, YIB, YIR) and mini-JGB (SJB)
+	are imported but not traded (they are too expensive on a cost-per-risk basis).
+	Carry uses the matching unadjusted continuous symbol (same root, no _CCB) via Extern.
+	Import the unadjusted series and the FX rates with the lists below. The {//} tag on those lists
+	stops them adding extra dates to the test calendar (see IncludeList in the RealTest User Guide).
+
+	Cost assumptions (choose with the costModel parameter).
+	Micro costs are USD 0.62 per micro (USD 6.20 per full-contract equivalent) and 1 tick slippage per fill.
+	Micro roll cost is 2 ticks plus 2 commissions per roll, applied by RealTest on Norgate roll dates.
+	Standard costs are USD 2.50 per full contract and 0.5 tick slippage per fill, with roll of 1 tick plus 2 commissions.
+	Commissions are specified in USD and converted into the instrument currency (CommCurrency is
+	the RealTest default, Instrument). QtyRound 0.1 lets positions be sized in 0.1-contract steps
+	(a micro-scaled full contract).
+
+	Carver filters (choose with the filt parameter), as in AFTS.
+	Drop a rule on an instrument if expected annual cost exceeds 0.10 SR units
+	(cost per trade in SR x (rule turnover + 2 x rolls per year)).
+	Drop an instrument if cost per trade exceeds 0.01 SR units (none failed this on recent costs).
+	The instrument lists below were built from Nov 2023-Nov 2026 average costs and then applied
+	over the whole 2003-2026 sample, which is a mild look-ahead in
+	rule/instrument selection only, not in the forecasts. FDM is 1.13/1.08/1.05/1.00 for 4/3/2/1
+	remaining trend speeds.
+
+	Switches (Parameters).
+	  costModel: 1 = micro costs (default), 2 = standard-contract costs, 0 = gross (no costs).
+	  filt: 0 = no filters (default), 1 = Carver filters built from micro costs, 2 = built from standard costs.
+	  Examples: micro unfiltered = 1/0; micro filtered = 1/1; standard unfiltered = 2/0; standard filtered = 2/2.
+
+	Position sizing. Each instrument's position is cap0 x tau x IDM / N, divided by its annualised price
+	volatility, times forecast / 10. N is the number of tradable instruments, taken as the highest daily
+	count over the last 10 bars so that exchange holidays do not change position sizes. The 10% buffer
+	trades to the edge of the band, as in AFTS.
+
+	Reading results. The test is non-compounded with a constant AUD 25m starting equity (AccountSize =
+	cap0), so in RealTest's summary row ROR is the average annual return on AUD 25m and MaxDD is the
+	largest peak-to-trough loss as a percentage of AUD 25m. Expected figures are in README.md.
+
+	To run, open this script. If you do not already have RejectedIdea2.rtd, run Import
+	(requires Norgate Data Updater). Then run a single Test (F5). Do not use -orders.
+	Do not include this script in a live book.
+
+Import:
+	DataSource:	Norgate
+	IncludeList:	&ES_CCB, &NQ_CCB, &YM_CCB, &RTY_CCB, &EMD_CCB, &NKD_CCB, &HSI_CCB, &FDAX_CCB, &FESX_CCB, &FSMI_CCB, &FCE_CCB, &LFT_CCB, &SXF_CCB, &YAP_CCB, &KOS_CCB, &ZT_CCB, &ZF_CCB, &ZN_CCB, &ZB_CCB, &TN_CCB, &UB_CCB, &FGBS_CCB, &FGBM_CCB, &FGBL_CCB, &FGBX_CCB {"FUT"}
+	IncludeList:	&FOAT_CCB, &FBTP_CCB, &CGB_CCB, &SJB_CCB, &ZQ_CCB, &SR3_CCB, &LLG_CCB, &YXT_CCB, &YYT_CCB, &YIB_CCB, &YIR_CCB, &6A_CCB, &6B_CCB, &6C_CCB, &6E_CCB, &6J_CCB, &6M_CCB, &6N_CCB, &6S_CCB, &DX_CCB, &VX_CCB, &CL_CCB, &NG_CCB, &HO_CCB, &RB_CCB, &BRN_CCB {"FUT"}
+	IncludeList:	&GAS_CCB, &EUA_CCB, &GC_CCB, &SI_CCB, &HG_CCB, &PL_CCB, &PA_CCB, &ZC_CCB, &ZS_CCB, &ZW_CCB, &ZM_CCB, &ZL_CCB, &KE_CCB, &ZO_CCB, &ZR_CCB, &MWE_CCB, &RS_CCB, &LE_CCB, &HE_CCB, &GF_CCB, &DC_CCB, &CC_CCB, &CT_CCB, &KC_CCB, &SB_CCB, &OJ_CCB, &LBR_CCB {"FUT"}
+	IncludeList:	&LRC_CCB, &LCC_CCB, &LSU_CCB {"FUT"}
+	IncludeList:	&ES, &NQ, &YM, &RTY, &EMD, &NKD, &HSI, &FDAX, &FESX, &FSMI, &FCE, &LFT, &SXF, &YAP, &KOS, &ZT, &ZF, &ZN, &ZB, &TN, &UB, &FGBS, &FGBM, &FGBL, &FGBX, &FOAT, &FBTP, &CGB, &SJB, &ZQ, &SR3, &LLG, &YXT, &YYT, &YIB, &YIR, &6A, &6B, &6C, &6E, &6J, &6M, &6N {"UNADJ"//}
+	IncludeList:	&6S, &DX, &VX, &CL, &NG, &HO, &RB, &BRN, &GAS, &EUA, &GC, &SI, &HG, &PL, &PA, &ZC, &ZS, &ZW, &ZM, &ZL, &KE, &ZO, &ZR, &MWE, &RS, &LE, &HE, &GF, &DC, &CC, &CT, &KC, &SB, &OJ, &LBR, &LRC, &LCC, &LSU {"UNADJ"//}
+	IncludeList:	AUDUSD, CADUSD, EURUSD, GBPUSD, JPYUSD, CHFUSD, HKDUSD, KRWUSD, SGDUSD, NZDUSD {"FX"//}
+	StartDate:	1998-01-01
+	EndDate:	2026-11-23
+	SaveAs:	RejectedIdea2.rtd
+
+Settings:
+	DataFile:	RejectedIdea2.rtd
+	StartDate:	2003-01-02
+	EndDate:	2026-11-23
+	BarSize:	Daily
+	AccountSize:	25000000
+	Currency:	AUD
+	AccountType:	Margin
+	TestName:	"Rejected idea #2"
+	SaveTestListAs:	?scriptpath?/RejectedIdea2_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea2_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea2_equity.csv
+
+Parameters:
+	cap0:	25000000
+	tau:	0.20
+	idm:	2.5
+	fdmT:	1.13
+	buf:	0.10
+	costModel:	1
+	filt:	0
+
+Data:
+	isF:	Find(?Symbol, "_CCB") > 0
+	uC:	iif(isF, NoNan(Extern(SymRef(Replace(?Symbol, "_CCB", "")), C), 0), 0)
+	dC:	C - C[1]
+	sdE:	Sqr(EMA(dC * dC, 35))
+	volP:	0.7 * sdE + 0.3 * Avg(sdE, 500)
+	audusd:	Extern($AUDUSD, C)
+	fxL:	audusd * (1 / iif(?Currency="EUR", Extern($EURUSD, C), iif(?Currency="GBP", Extern($GBPUSD, C), iif(?Currency="JPY", Extern($JPYUSD, C), iif(?Currency="CHF", Extern($CHFUSD, C), iif(?Currency="CAD", Extern($CADUSD, C), iif(?Currency="AUD", Extern($AUDUSD, C), iif(?Currency="HKD", Extern($HKDUSD, C), iif(?Currency="KRW", Extern($KRWUSD, C), iif(?Currency="SGD", Extern($SGDUSD, C), iif(?Currency="NZD", Extern($NZDUSD, C), 1)))))))))))
+	usd2c:	NoNan(fxL / audusd, 1)
+	ok:	NoNan(isF and volP > 0 and PointValue > 0 and TickSize > 0 and BarNum > 300 and uC > 0 and not (?Symbol="&ZQ_CCB" or ?Symbol="&SR3_CCB" or ?Symbol="&YIB_CCB" or ?Symbol="&YIR_CCB" or ?Symbol="&SJB_CCB"), 0)
+	nAct:	#Sum iif(ok, 1, 0)
+	baseN:	NoNan(cap0 * fxL * tau * idm / Max(Highest(nAct, 10), 1) / (volP * 16 * PointValue), 0)
+	ew8:	Max(-20, Min(20, 5.95 * (EMA(C, 8) - EMA(C, 32)) / volP))
+	ew16:	Max(-20, Min(20, 4.10 * (EMA(C, 16) - EMA(C, 64)) / volP))
+	ew32:	Max(-20, Min(20, 2.79 * (EMA(C, 32) - EMA(C, 128)) / volP))
+	ew64:	Max(-20, Min(20, 1.91 * (EMA(C, 64) - EMA(C, 256)) / volP))
+	trF:	NoNan(Max(-20, Min(20, fdmT * (ew8 + ew16 + ew32 + ew64) / 4)), 0)
+	carryPts:	iif(isF, (C - C[126]) - (uC - uC[126]), 0)
+	cyF:	NoNan(Max(-20, Min(20, 30 * 2 * Avg(carryPts, 20) / (16 * volP))), 0)
+	tcF:	Max(-20, Min(20, 1.25 * (0.6 * trF + 0.4 * cyF)))
+	a8M:	iif((?Symbol="&6C_CCB" or ?Symbol="&6M_CCB" or ?Symbol="&DC_CCB" or ?Symbol="&FGBM_CCB" or ?Symbol="&FGBS_CCB" or ?Symbol="&MWE_CCB" or ?Symbol="&RS_CCB" or ?Symbol="&SB_CCB" or ?Symbol="&VX_CCB" or ?Symbol="&YXT_CCB" or ?Symbol="&YYT_CCB" or ?Symbol="&ZB_CCB" or ?Symbol="&ZC_CCB" or ?Symbol="&ZF_CCB" or ?Symbol="&ZN_CCB" or ?Symbol="&ZO_CCB" or ?Symbol="&ZR_CCB" or ?Symbol="&ZT_CCB" or ?Symbol="&ZW_CCB"), 0, 1)
+	a16M:	iif((?Symbol="&DC_CCB" or ?Symbol="&FGBS_CCB" or ?Symbol="&VX_CCB" or ?Symbol="&YXT_CCB" or ?Symbol="&YYT_CCB" or ?Symbol="&ZC_CCB"), 0, 1)
+	a32M:	iif((?Symbol="&DC_CCB" or ?Symbol="&FGBS_CCB" or ?Symbol="&VX_CCB" or ?Symbol="&YYT_CCB"), 0, 1)
+	a64M:	iif((?Symbol="&DC_CCB" or ?Symbol="&VX_CCB" or ?Symbol="&YYT_CCB"), 0, 1)
+	aCM:	iif((?Symbol="&DC_CCB" or ?Symbol="&YYT_CCB"), 0, 1)
+	nTM:	a8M + a16M + a32M + a64M
+	fdmM:	iif(nTM = 4, 1.13, iif(nTM = 3, 1.08, iif(nTM = 2, 1.05, 1)))
+	trFM:	NoNan(Max(-20, Min(20, fdmM * (a8M * ew8 + a16M * ew16 + a32M * ew32 + a64M * ew64) / Max(nTM, 1))), 0)
+	tcFM:	iif(nTM > 0 and aCM = 1, Max(-20, Min(20, 1.25 * (0.6 * trFM + 0.4 * cyF))), iif(nTM > 0, trFM, iif(aCM = 1, cyF, 0)))
+	okM:	ok and (nTM > 0 or aCM = 1)
+	nActM:	#Sum iif(okM, 1, 0)
+	baseNM:	NoNan(cap0 * fxL * tau * idm / Max(Highest(nActM, 10), 1) / (volP * 16 * PointValue), 0)
+	a8S:	iif((?Symbol="&DC_CCB" or ?Symbol="&FGBS_CCB" or ?Symbol="&YYT_CCB"), 0, 1)
+	a16S:	iif((?Symbol="&DC_CCB" or ?Symbol="&YYT_CCB"), 0, 1)
+	a32S:	iif((?Symbol="&DC_CCB"), 0, 1)
+	a64S:	iif((?Symbol="&DC_CCB"), 0, 1)
+	aCS:	iif((?Symbol="&DC_CCB"), 0, 1)
+	nTS:	a8S + a16S + a32S + a64S
+	fdmS:	iif(nTS = 4, 1.13, iif(nTS = 3, 1.08, iif(nTS = 2, 1.05, 1)))
+	trFS:	NoNan(Max(-20, Min(20, fdmS * (a8S * ew8 + a16S * ew16 + a32S * ew32 + a64S * ew64) / Max(nTS, 1))), 0)
+	tcFS:	iif(nTS > 0 and aCS = 1, Max(-20, Min(20, 1.25 * (0.6 * trFS + 0.4 * cyF))), iif(nTS > 0, trFS, iif(aCS = 1, cyF, 0)))
+	okS:	ok and (nTS > 0 or aCS = 1)
+	nActS:	#Sum iif(okS, 1, 0)
+	baseNS:	NoNan(cap0 * fxL * tau * idm / Max(Highest(nActS, 10), 1) / (volP * 16 * PointValue), 0)
+
+	// ----- selected variant (filt parameter) -----
+	okX:	iif(filt = 1, okM, iif(filt = 2, okS, ok))
+	baseNX:	iif(filt = 1, baseNM, iif(filt = 2, baseNS, baseN))
+	tcFX:	iif(filt = 1, tcFM, iif(filt = 2, tcFS, tcF))
+
+Template: base
+	QtyRound:	0.1
+	Collateral:	InfoMargin * FxRatio
+	MinFreeCash:	0
+	Compounded:	False
+	DynamicSizing:	True
+	QtyType:	Shares
+
+Strategy:	TrendCarry
+	Using:	base
+	Commission:	iif(costModel = 1, 0.62 * Contracts / 0.1 * usd2c, iif(costModel = 2, 2.5 * Contracts * usd2c, 0))
+	Slippage:	iif(costModel = 1, TickSize, iif(costModel = 2, 0.5 * TickSize, 0))
+	RollCost:	iif(costModel = 1, Contracts * (2 * TickSize * PointValue + 12.4 * usd2c), iif(costModel = 2, Contracts * (2 * 0.5 * TickSize * PointValue + 2 * 2.5 * usd2c), 0))
+	Quantity:	iif(not okX, 0, iif(baseNX * tcFX / 10 - Shares * Side > buf * baseNX, baseNX * tcFX / 10 - buf * baseNX, iif(Shares * Side - baseNX * tcFX / 10 > buf * baseNX, baseNX * tcFX / 10 + buf * baseNX, nan)))

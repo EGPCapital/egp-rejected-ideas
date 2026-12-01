@@ -9,6 +9,7 @@ This is a sample script series to demonstrate the tests as described. All care t
 | # | Idea | Script | Post |
 |---|---|---|---|
 | 1 | Clenow time-return | [RejectedIdea1](RejectedIdea1/) | [X post](https://x.com/i/status/2125766991214764396) |
+| 2 | Carver trend + carry (AFTS strategy 11) | [RejectedIdea2](RejectedIdea2/) | [X post](https://x.com/i/status/2127736469406310525) |
 
 ## Notes
 

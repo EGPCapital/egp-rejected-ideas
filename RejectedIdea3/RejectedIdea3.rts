@@ -1,0 +1,113 @@
+Notes:
+	Rejected idea #3: Meb Faber's tactical asset allocation timing model (GTAA, 10-month moving average).
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, ETF choices, date ranges or cost assumptions.
+
+	SOURCE
+	Mebane T. Faber, "A Quantitative Approach to Tactical Asset Allocation" (2007, updated 2013), SSRN 962461.
+
+	THE IDEA
+	Each asset class has a fixed slice of the portfolio. On the last trading day of every month:
+	  - if the asset's month-end close is above its 10-month simple moving average (the average of the
+	    last 10 month-end closes, this month included), hold the asset's slice;
+	  - otherwise hold that slice in T-bills (here the BIL ETF).
+	Every slice is reset to its target weight each month. Signals use the month-end close; orders are
+	filled at the next day's open (the paper assumes a fill at the signal close, which cannot be traded
+	from end-of-day data).
+
+	ASSETS (ETF proxies for the paper's indexes)
+	  5-asset version (assets = 5, default), 20% each:
+	    VTI US stocks, EFA foreign developed stocks, IEF US 10-year Treasuries, VNQ US REITs,
+	    GSG commodities (S&P GSCI). Cash: BIL (1-3 month T-bills).
+	  13-asset version (assets = 13):
+	    5% each: IWD US large value, PDP US large momentum, IWN US small value, XSMO US small momentum,
+	             IEF US 10-year Treasuries, BWX foreign government bonds, LQD US corporate bonds,
+	             TLT US 30-year Treasuries
+	    10% each: EFA foreign developed stocks, EEM emerging markets, GSG commodities, GLD gold
+	    20%: VNQ US REITs
+	    Cash: BIL.
+
+	DATA
+	Norgate Data US ETFs, daily bars, total-return adjusted (dividends reinvested), USD account.
+	The test starts once every ETF in the version has 10 month-ends of history and BIL exists:
+	  5 assets: first signal 2007-05-31 (GSG and BIL are the youngest).
+	  13 assets: first signal 2008-07-31 (BWX is the youngest) - set StartDate to 2008-07-31.
+
+	COSTS (Interactive Brokers style, US ETFs)
+	  Commission: Max(USD 0.35, USD 0.0035 per share) per fill.
+	  Slippage: 0.1% of the fill price per fill.
+	  Set costOn to 0 to see results before costs.
+
+	SWITCHES (Parameters)
+	  assets = 5 or 13 selects the version. costOn = 1 (net) or 0 (gross).
+
+	READING RESULTS
+	  AccountSize is USD 1,000,000 and the test is compounded (each month's targets are a percentage of
+	  current equity), so in RealTest's summary row ROR is the compound annual return and MaxDD is the
+	  largest peak-to-trough fall of daily equity. Expected figures are in README.md.
+
+	TO RUN
+	  Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	  Open this script, run Import (creates RejectedIdea3.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn	// dividends reinvested in the price series, as in the paper's total-return indexes
+	IncludeList:	VTI, EFA, IEF, VNQ, GSG {"g5"}
+	IncludeList:	IWD, PDP, IWN, XSMO, IEF, BWX, LQD, TLT {"g13_5"}
+	IncludeList:	EFA, EEM, GSG, GLD {"g13_10"}
+	IncludeList:	VNQ {"g13_20"}
+	IncludeList:	BIL {"cash"}
+	StartDate:	2005-01-01
+	EndDate:	2026-11-27
+	SaveAs:	RejectedIdea3.rtd
+
+Settings:
+	DataFile:	RejectedIdea3.rtd
+	StartDate:	2007-05-31	// 13-asset version: 2008-07-31
+	EndDate:	2026-11-27
+	BarSize:	Daily
+	AccountSize:	1000000	// = sizing capital, so RealTest's percentage stats match the figures quoted
+	Currency:	USD
+	TestName:	"Rejected idea #3"
+	SaveTestListAs:	?scriptpath?/RejectedIdea3_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea3_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea3_equity.csv
+
+Parameters:
+	assets:	5	// 5 = five-asset version (default), 13 = thirteen-asset version
+	costOn:	1	// 1 = net of costs, 0 = gross
+
+Data:
+	// target weight (percent of equity) of each risky asset in the chosen version
+	wt:	if(assets = 13, if(InList("g13_5"), 5, if(InList("g13_10"), 10, if(InList("g13_20"), 20, 0))), if(InList("g5"), 20, 0))
+	// the last 10 month-end closes (m0 = this month), carried forward between month-ends
+	m0:	if(EndOfMonth, C, m0[1])
+	m1:	if(EndOfMonth, m0[1], m1[1])
+	m2:	if(EndOfMonth, m1[1], m2[1])
+	m3:	if(EndOfMonth, m2[1], m3[1])
+	m4:	if(EndOfMonth, m3[1], m4[1])
+	m5:	if(EndOfMonth, m4[1], m5[1])
+	m6:	if(EndOfMonth, m5[1], m6[1])
+	m7:	if(EndOfMonth, m6[1], m7[1])
+	m8:	if(EndOfMonth, m7[1], m8[1])
+	m9:	if(EndOfMonth, m8[1], m9[1])
+	// 10-month simple moving average of month-end closes
+	sma10:	(m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9) / 10
+	// month-end signal: hold the asset if its close is above the average
+	onW:	if(wt > 0 and NoNan(C > sma10, 0), wt, 0)
+	// total weight in risky assets this month; the rest goes to T-bills (BIL)
+	totOn:	#sum onW
+	tgt:	if(InList("cash"), 100 - totOn, onW)
+
+Strategy:	GTAA
+	DynamicSizing:	True	// Quantity is the target weight; positions are reset to target each month
+	QtyType:	Percent
+	Quantity:	if(EndOfMonth, tgt, nan)	// month-end only; 0 = exit, nan = no change
+	Commission:	costOn * Max(0.35, 0.0035 * Shares)
+	Slippage:	costOn * 0.001 * FillPrice
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100	// fully invested, no margin
+	Compounded:	True

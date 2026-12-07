@@ -1,0 +1,100 @@
+Notes:
+	Rejected idea #4: Gary Antonacci's dual momentum, Global Equities Momentum (GEM).
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, ETF choices, date ranges or cost assumptions.
+
+	SOURCE
+	Gary Antonacci, "Risk Premia Harvesting Through Dual Momentum" (SSRN 2042750, 2012, published 2017) and the
+	book "Dual Momentum Investing" (2014), chapter 8, Global Equities Momentum.
+
+	THE IDEA
+	On the last trading day of every month, look at the total return of each asset over the previous 12 months:
+	  - absolute momentum: if US stocks (S&P 500) did NOT beat Treasury bills over 12 months, hold aggregate bonds;
+	  - relative momentum: otherwise hold whichever of US stocks and non-US stocks had the higher 12-month return.
+	One fund is held at a time and the choice is reviewed monthly. Orders are filled at the next day's open.
+
+	ASSETS (ETF proxies for the book's indexes)
+	  SPY  US stocks (S&P 500)
+	  VEU  stocks outside the US (the book uses MSCI ACWI ex-US; VEU tracks FTSE All-World ex-US)
+	  AGG  US aggregate bonds (the safe asset)
+	  BIL  1-3 month Treasury bills (used only as the 12-month hurdle, never held)
+
+	DATA
+	Norgate Data US ETFs, daily bars, total-return adjusted (dividends reinvested), USD account.
+	The first signal is 2008-05-30, when BIL (the youngest ETF, from 30 May 2007) has 12 months of history.
+
+	COSTS (Interactive Brokers style, US ETFs)
+	  Commission: Max(USD 0.35, USD 0.0035 per share) per fill.
+	  Slippage: 0.1% of the fill price per fill.
+	  Set costOn to 0 to see results before costs.
+
+	READING RESULTS
+	AccountSize is USD 1,000,000 and the test is compounded, so in RealTest's summary row ROR is the compound
+	annual return and MaxDD is the largest peak-to-trough fall of daily equity. Expected figures are in README.md.
+
+	TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea4.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn	// dividends reinvested in the price series
+	IncludeList:	SPY {"us"}
+	IncludeList:	VEU {"xus"}
+	IncludeList:	AGG {"agg"}
+	IncludeList:	BIL {"cash"}
+	StartDate:	2006-01-01
+	EndDate:	2026-11-30
+	SaveAs:	RejectedIdea4.rtd
+
+Settings:
+	DataFile:	RejectedIdea4.rtd
+	StartDate:	2008-05-30
+	EndDate:	2026-11-30
+	BarSize:	Daily
+	AccountSize:	1000000	// = sizing capital, so RealTest's percentage stats match the figures quoted
+	Currency:	USD
+	TestName:	"Rejected idea #4"
+	SaveTestListAs:	?scriptpath?/RejectedIdea4_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea4_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea4_equity.csv
+
+Parameters:
+	costOn:	1	// 1 = net of costs, 0 = gross
+
+Data:
+	// the last 13 month-end closes (m0 = this month), carried forward between month-ends
+	m0:	if(EndOfMonth, C, m0[1])
+	m1:	if(EndOfMonth, m0[1], m1[1])
+	m2:	if(EndOfMonth, m1[1], m2[1])
+	m3:	if(EndOfMonth, m2[1], m3[1])
+	m4:	if(EndOfMonth, m3[1], m4[1])
+	m5:	if(EndOfMonth, m4[1], m5[1])
+	m6:	if(EndOfMonth, m5[1], m6[1])
+	m7:	if(EndOfMonth, m6[1], m7[1])
+	m8:	if(EndOfMonth, m7[1], m8[1])
+	m9:	if(EndOfMonth, m8[1], m9[1])
+	m10:	if(EndOfMonth, m9[1], m10[1])
+	m11:	if(EndOfMonth, m10[1], m11[1])
+	m12:	if(EndOfMonth, m11[1], m12[1])
+	// 12-month total return measured month-end to month-end
+	r12:	m0 / m12 - 1
+	// the same number for each of the four assets, visible on every row
+	rUS:	#sum if(InList("us") and NoNan(r12), r12, 0)
+	rXUS:	#sum if(InList("xus") and NoNan(r12), r12, 0)
+	rCash:	#sum if(InList("cash") and NoNan(r12), r12, 0)
+	nOK:	#sum if(NoNan(r12), 1, 0)
+	// absolute momentum: US stocks must beat Treasury bills. Relative momentum: US versus non-US.
+	tgt:	if(InList("us"), if(rUS > rCash and rUS >= rXUS, 100, 0), if(InList("xus"), if(rUS > rCash and rXUS > rUS, 100, 0), if(InList("agg"), if(rUS > rCash, 0, 100), 0)))
+
+Strategy:	GEM
+	DynamicSizing:	True	// Quantity is the target weight; the position is reset to target each month
+	QtyType:	Percent
+	Quantity:	if(EndOfMonth and nOK = 4, tgt, nan)	// month-end only; 0 = exit, nan = no change
+	Commission:	costOn * Max(0.35, 0.0035 * Shares)
+	Slippage:	costOn * 0.001 * FillPrice
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100	// fully invested, no margin
+	Compounded:	True

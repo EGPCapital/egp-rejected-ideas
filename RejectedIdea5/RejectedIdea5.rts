@@ -1,0 +1,99 @@
+Notes:
+	Rejected idea #5: Nick Radge's 20% Flipper on the Nasdaq-100.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+	SOURCE
+	Nick Radge, "Unholy Grails: A New Road to Wealth" (2012), chapter 16, "20% Flipper". Radge credits the idea to
+	Martin Zweig's "Winning on Wall Street" (Ned Davis's 4% rule). Radge has since posted that he prefers to run it
+	on the Nasdaq-100.
+
+	THE IDEA
+	Every stock flips between "up" and "down":
+	  - buy when the weekly close has risen 20% from the lowest weekly close since the stock last flipped down;
+	  - sell when the weekly close has fallen 20% from the highest weekly close since it flipped up.
+	The book states the rule but not every detail, so this script makes these choices (see README.md):
+	  - weekly bars, closing prices only, signals on the Friday close, orders at the next open (Monday);
+	  - the zig-zag is calculated on a fully adjusted (splits and dividends) close, so splits cannot fake a flip;
+	  - a stock must be in the Nasdaq-100 on the signal date to be bought (historical constituents, no survivorship);
+	  - up to 20 positions of 5% of equity each, no margin; if more stocks flip up than there are free slots,
+	    the more volatile ones (20-week historical volatility) are bought first;
+	  - a position is held until its own sell signal, even if the stock leaves the index; delisted stocks exit at
+	    their last close.
+
+	DATA
+	Norgate Data US stocks, Nasdaq-100 Current & Past with historical index membership. Capital adjustment, so fills
+	are at as-traded prices and dividends are credited as cash. USD account of USD 1,000,000, compounded.
+
+	COSTS (Interactive Brokers fixed pricing, US stocks)
+	  Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	  Slippage: 0.05% of the fill price per fill.
+	  Set costOn to 0 to see results before costs.
+
+	TO RUN
+	Requires RealTest and a Norgate Data US stocks subscription with historical index constituents (Norgate Data
+	Updater running). Open this script, run Import (creates RejectedIdea5.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	Capital
+	IncludeList:	.NASDAQ 100 Current & Past
+	IncludeList:	QQQ
+	Constituency:	$NDX
+	StartDate:	1998-01-01
+	EndDate:	2026-12-04
+	SaveAs:	RejectedIdea5.rtd
+
+Settings:
+	DataFile:	RejectedIdea5.rtd
+	StartDate:	2000-01-01
+	EndDate:	2026-12-04
+	BarSize:	Weekly
+	AccountSize:	1000000
+	Currency:	USD
+	TestName:	"Rejected idea #5"
+	SaveTestListAs:	?scriptpath?/RejectedIdea5_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea5_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea5_equity.csv
+
+Parameters:
+	pct:	20	// flip size in percent
+	pos:	20	// maximum positions, each 100/pos percent of equity
+	costOn:	1	// 1 = net of costs, 0 = gross
+
+Data:
+	// fully adjusted weekly close (splits and dividends), so a split can never look like a 20% move
+	AdjC:	Adjusted(C)
+	// zig-zag state. Negative = down mode, holding minus the lowest close since the last down-flip.
+	// Positive = up mode, holding the highest close since the last up-flip. Starts in down mode.
+	flip:	if(BarNum == 1, -AdjC,
+		if(flip[1] < 0,
+			if(AdjC >= -flip[1] * (1 + pct / 100), AdjC, -Min(-flip[1], AdjC)),
+			if(AdjC <= flip[1] * (1 - pct / 100), -AdjC, Max(flip[1], AdjC))))
+	upFlip:	flip > 0 and flip[1] < 0
+	downFlip:	flip < 0 and flip[1] > 0
+
+Strategy:	Flipper
+	Side:	Long
+	EntrySetup:	InNDX and upFlip
+	SetupScore:	HVol(20)	// more volatile names first when slots are short
+	EntryTime:	NextOpen
+	ExitRule:	downFlip
+	ExitTime:	NextOpen
+	MaxPositions:	pos
+	QtyType:	Percent
+	Quantity:	100 / pos
+	MaxExposure:	100	// fully invested at most, no margin
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	Commission:	costOn * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	QQQ_BuyHold
+	Side:	Long
+	EntrySetup:	Symbol = $QQQ
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

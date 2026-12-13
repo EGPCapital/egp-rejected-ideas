@@ -1,0 +1,109 @@
+Notes:
+	Rejected idea #6: "Frog in the Pan" momentum (Da, Gurun and Warachka) as packaged by Alpha Architect's Quantitative Momentum.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+	SOURCE
+	Zhi Da, Umit Gurun and Mitch Warachka, "Frog in the Pan: Continuous Information and Momentum", Review of Financial Studies 27 (2014).
+	Wesley Gray and Jack Vogel (Alpha Architect), "Quantitative Momentum" (Wiley, 2016) and the Alpha Architect process documents.
+
+	THE IDEA
+	Among last year's winners, prefer the ones that gained a little on most days (continuous information) over the
+	ones that gained in a few big jumps (discrete information).
+	  - Momentum = return from 12 months ago to 1 month ago (252 to 21 trading days back).
+	  - Information discreteness ID = sign(momentum) x (share of down days - share of up days) over the same window.
+	    A low ID means a smooth, continuous climb.
+	  - Take the top 10 percent of the universe by momentum, then keep the half with the lowest ID.
+	  - Hold equal weights and rebalance quarterly, at the end of Feb, May, Aug and Nov (Alpha Architect's schedule).
+
+	Parameter mode: 1 = smooth half of the winners (the Alpha Architect rule), 0 = all top-decile winners (plain momentum, twice the names),
+	2 = jumpy half of the winners (the opposite of the rule, a control).
+
+	CHOICES THE SOURCES LEAVE OPEN (see README.md)
+	  - Universe: S&P 500 members on the signal date (Norgate historical constituents, so no survivorship bias). Alpha Architect uses the
+	    largest 1,000 US companies, so this universe is smaller and its top decile is about 50 names, its smooth half about 25.
+	  - Signals on the last trading day of the rebalance month, orders at the next open. No sector cap, no seasonal tilt.
+	  - A holding that is no longer selected at a rebalance, or has left the index, is sold at the next open.
+
+	DATA
+	Norgate Data US stocks, S&P 500 Current & Past with historical index membership. Capital adjustment, so fills are at as-traded
+	prices and dividends are credited as cash. USD account of USD 1,000,000, compounded, no margin.
+
+	COSTS (Interactive Brokers fixed pricing, US stocks)
+	  Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	  Slippage: 0.05% of the fill price per fill.
+	  Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+	TO RUN
+	Requires RealTest and a Norgate Data US stocks subscription with historical index constituents (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea6.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	Capital
+	IncludeList:	.S&P 500 Current & Past
+	IncludeList:	SPY,%FFYE
+	Constituency:	$SPX
+	StartDate:	1998-01-01
+	EndDate:	Latest
+	SaveAs:	RejectedIdea6.rtd
+
+Settings:
+	DataFile:	RejectedIdea6.rtd
+	StartDate:	2000-01-03
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	RiskFreeRateSym:	%FFYE
+	TestName:	"Rejected idea #6"
+	SaveTestListAs:	?scriptpath?/RejectedIdea6_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea6_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea6_equity.csv
+
+Parameters:
+	mode:	1	// 1 = smooth half of the winners, 0 = all winners, 2 = jumpy half of the winners
+	pos:	25	// names held in modes 1 and 2 (mode 0 holds twice as many)
+	costOn:	1	// 1 = net of costs, 0 = gross
+	commMult:	1	// 2 = doubled commissions (cost stress test)
+
+Data:
+	// momentum from 252 to 21 trading days back (12 months, skipping the latest month)
+	mom:	iif(BarNum > 260, C[21] / C[252] - 1, NaN)
+	// counts of up and down days over the 231 daily returns of that window (evaluated 21 bars back)
+	upDays:	CountTrue(C > C[1], 231)
+	dnDays:	CountTrue(C < C[1], 231)
+	// information discreteness: negative for a smooth climb, positive for a jumpy one
+	idisc:	Sign(mom) * (dnDays[21] - upDays[21]) / 231
+	// cross-sectional percent ranks among current index members only (non-members are NaN, so they are left out)
+	momPR:	#PercentRank iif(InSPX, mom, NaN)
+	fipPR:	#PercentRank iif(InSPX, iif(momPR >= 90, -idisc, NaN), NaN)
+	// selected today?
+	sel:	NoNan(iif(mode = 0, momPR >= 90, iif(mode = 1, fipPR >= 50, fipPR < 50)))
+	// quarterly rebalance on the last trading day of Feb, May, Aug, Nov
+	rebal:	EndOfMonth and (DateMonth(BarDate) = 2 or DateMonth(BarDate) = 5 or DateMonth(BarDate) = 8 or DateMonth(BarDate) = 11)
+
+Strategy:	FIP
+	Side:	Long
+	EntrySetup:	InSPX and rebal and sel
+	SetupScore:	mom
+	EntryTime:	NextOpen
+	ExitRule:	rebal and not sel
+	ExitTime:	NextOpen
+	MaxPositions:	pos * iif(mode = 0, 2, 1)
+	QtyType:	Percent
+	Quantity:	100 / (pos * iif(mode = 0, 2, 1))
+	MaxExposure:	100
+	Reduce:	0.01 * S.Alloc
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	Symbol = $SPY
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

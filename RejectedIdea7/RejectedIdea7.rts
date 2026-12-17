@@ -1,0 +1,107 @@
+Notes:
+	Rejected idea #7: the low-volatility anomaly ("High Returns from Low Risk"), as described by Pim van Vliet and David Blitz.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+	SOURCE
+	David Blitz and Pim van Vliet, "The Volatility Effect: Lower Risk Without Lower Return", Journal of Portfolio Management 34 (2007), SSRN 980865.
+	Pim van Vliet and Jan de Koning, "High Returns from Low Risk: A Remarkable Stock Market Paradox" (Wiley, 2016/2017).
+	Decile data published by the authors at paradoxinvesting.com/data (36-month volatility deciles, largest 1,000 US stocks, from 1929).
+
+	THE IDEA
+	Stocks with low past volatility have historically earned about the same or more than the market, with much less risk.
+	  - Volatility = standard deviation of a stock's past 36 months of returns (here: overlapping 21-trading-day returns over 756 trading days).
+	  - At the end of each calendar quarter, rank the universe by volatility and hold the 100 least volatile stocks at equal weight.
+	  - Sell a holding at the next quarter-end if it is no longer among the 100 least volatile, or has left the index.
+
+	Parameter pick: 1 = lowest-volatility names (the rule), 2 = highest-volatility names (a control).
+
+	CHOICES THE SOURCES LEAVE OPEN (see README.md)
+	  - Universe: Russell 1000 members on the signal date (Norgate historical constituents, so no survivorship bias), price above USD 1.
+	    The authors use the largest 1,000 NYSE, AMEX and NASDAQ stocks, so this is close; their lowest decile is about 100 names.
+	  - Signals on the last trading day of March, June, September and December; orders at the next open.
+	  - Holdings that stay selected are not re-weighted back to equal weight each quarter (the authors' portfolios are).
+	  - No sector cap, no market filter, no momentum or payout screen (those belong to the authors' separate "Conservative Formula").
+
+	DATA
+	Norgate Data US stocks, Russell 1000 Current & Past with historical index membership. Capital adjustment, so fills are at as-traded
+	prices and dividends are credited as cash. USD account of USD 1,000,000, compounded, no margin.
+
+	COSTS (Interactive Brokers fixed pricing, US stocks)
+	  Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	  Slippage: 0.05% of the fill price per fill.
+	  Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+	TO RUN
+	Requires RealTest and a Norgate Data US stocks subscription with historical index constituents (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea7.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	Capital
+	IncludeList:	.Russell 1000 Current & Past
+	IncludeList:	SPY,%FFYE
+	Constituency:	$RUI
+	StartDate:	1996-01-01
+	EndDate:	Latest
+	SaveAs:	RejectedIdea7.rtd
+
+Settings:
+	DataFile:	RejectedIdea7.rtd
+	StartDate:	2000-01-03
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	RiskFreeRateSym:	%FFYE
+	TestName:	"Rejected idea #7"
+	SaveTestListAs:	?scriptpath?/RejectedIdea7_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea7_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea7_equity.csv
+
+Parameters:
+	pick:	1	// 1 = lowest-volatility names (the rule), 2 = highest-volatility names (control)
+	pos:	100	// number of names held, equal weight
+	volBars:	756	// volatility look-back in trading days (756 = 36 months)
+	costOn:	1	// 1 = net of costs, 0 = gross
+	commMult:	1	// 2 = doubled commissions (cost stress test)
+	minDV:	0	// optional minimum 20-day average dollar volume in USD (0 = off)
+
+Data:
+	// overlapping 21-trading-day (about one month) returns
+	r21:	C / C[21] - 1
+	// volatility of those monthly returns over the look-back (needs the full look-back of history)
+	retVol:	iif(BarNum > volBars + 22, StdDev(r21, volBars), NaN)
+	// eligible: Russell 1000 member on this date, price above USD 1, enough history, optional liquidity floor
+	elig:	InRUI and C > 1 and NoNan(retVol) > 0 and Avg(C * V, 20) >= minDV
+	// rank 1 = least volatile (pick 1) or most volatile (pick 2), among eligible stocks only
+	score:	iif(pick = 1, -retVol, retVol)
+	rk:	#Rank iif(elig, score, -1000000)
+	sel:	elig and rk <= pos
+	// quarterly rebalance on the last trading day of March, June, September and December
+	rebal:	EndOfMonth and (DateMonth(BarDate) = 3 or DateMonth(BarDate) = 6 or DateMonth(BarDate) = 9 or DateMonth(BarDate) = 12)
+
+Strategy:	LowVol
+	Side:	Long
+	EntrySetup:	rebal and sel
+	SetupScore:	score
+	EntryTime:	NextOpen
+	ExitRule:	rebal and not sel
+	ExitTime:	NextOpen
+	MaxPositions:	pos
+	QtyType:	Percent
+	Quantity:	100 / pos
+	MaxExposure:	100
+	Reduce:	0.01 * S.Alloc
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	Symbol = $SPY
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

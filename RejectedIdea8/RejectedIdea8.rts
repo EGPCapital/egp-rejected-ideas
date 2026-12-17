@@ -1,0 +1,106 @@
+Notes:
+	Rejected idea #8: Volatility targeting on US equities (SPY), as described by Campbell Harvey, Sandy Rattray, Otto Van Hemert and colleagues.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+	SOURCE
+	Campbell R. Harvey, Edward Hoyle, Russell Korgaonkar, Sandy Rattray, Matthew Sargaison and Otto Van Hemert,
+	"The Impact of Volatility Targeting", Journal of Portfolio Management 45(1), Fall 2018, pp. 14-33 (SSRN 3175538).
+	Also in Campbell R. Harvey, Sandy Rattray and Otto Van Hemert, "Strategic Risk Management" (Wiley, 2021).
+
+	THE IDEA
+	Scale equity exposure inversely to recent realized volatility so portfolio risk stays near a constant target.
+	  - Estimate annualized daily volatility using an exponentially weighted moving average (EWMA) of squared
+	    daily returns with a 20-day half-life (zero-mean, as in the paper).
+	  - Set target SPY weight = targetVol / estimatedVol, capped at maxLev.
+	  - Lag the volatility estimate by one extra trading day (returns up to t-2) before filling at day t open,
+	    matching the paper's 24-hour implementation lag.
+
+	Parameter maxLev: 100 = unlevered cash-only ETF account (default), 200 = up to 2x levered (closer to the paper's unfunded test).
+
+	CHOICES THE SOURCES LEAVE OPEN (see README.md)
+	  - Instrument: SPY (Norgate TotalReturn adjustment, dividends reinvested) rather than S&P 500 futures or
+	    Fama-French excess returns. Idle cash earns Fed Funds minus 0.5%; margin above 100% pays Fed Funds plus 1.5%.
+	  - No ex-post full-sample rescaling constant k (the paper uses a full-sample constant to hit 10% ex-post vol).
+	  - Optional rebalance deadband (rebalBand = 0 by default for daily resizing as in the paper).
+
+	DATA
+	Norgate Data US ETFs (SPY) and Fed Funds effective rate (%FFYE), daily bars, TotalReturn adjustment.
+	Imports from 1998-01-01 so the 20-day half-life EWMA is fully warmed up before the test starts on 3 January 2000.
+	USD account of USD 1,000,000, compounded.
+
+	COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	  Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	  Slippage: 0.05% of the fill price per fill.
+	  Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+	TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea8.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,%FFYE
+	StartDate:	1998-01-01
+	EndDate:	Latest
+	SaveAs:	RejectedIdea8.rtd
+
+Settings:
+	DataFile:	RejectedIdea8.rtd
+	StartDate:	2000-01-03
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #8"
+	SaveTestListAs:	?scriptpath?/RejectedIdea8_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea8_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea8_equity.csv
+
+Parameters:
+	targetVol:	10	// target annualized volatility in percent (paper default: 10)
+	maxLev:	100	// max SPY weight in percent (100 = unlevered/cash-only, 200 = up to 2x levered)
+	halfLife:	20	// EWMA half-life in trading days (paper default: 20)
+	volLag:	1	// extra 1-day lag (1 = returns up to t-2, matching paper's 24h lag; 0 = t-1 close)
+	rebalBand:	0	// rebalance deadband in pct points (0 = daily resizing as in paper)
+	costOn:	1	// 1 = net of costs, 0 = gross
+	commMult:	1	// 2 = doubled commission stress test
+
+Data:
+	// daily total return
+	ret1:	if(BarNum > 1, C / C[1] - 1, 0)
+	// zero-mean EWMA variance with configurable half-life
+	lam:	0.5 ^ (1 / halfLife)
+	ewVar:	if(BarNum <= 2, ret1 * ret1, lam * ewVar[1] + (1 - lam) * ret1 * ret1)
+	ewVol:	Sqr(252 * ewVar)
+	// apply optional 24-hour implementation lag
+	estVol:	if(volLag = 1, ewVol[1], ewVol)
+	// raw target weight in percent of equity, capped at maxLev
+	rawW:	if(BarNum > 60 and estVol > 0, Min(maxLev, 100 * (targetVol / 100) / estVol), 0)
+	// optional rebalance deadband
+	tgtW:	if(BarNum <= 60, 0, if(rebalBand <= 0 or Abs(rawW - tgtW[1]) >= rebalBand, rawW, tgtW[1]))
+	doRebal:	BarNum > 60 and (rebalBand <= 0 or tgtW <> tgtW[1])
+
+Strategy:	VolTarget_SPY
+	DynamicSizing:	True
+	QtyType:	Percent
+	Quantity:	if(Symbol = $SPY and doRebal, tgtW, nan)
+	MaxExposure:	maxLev
+	Reduce:	0.01 * S.Alloc
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	Symbol = $SPY
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

@@ -1,0 +1,122 @@
+Notes:
+	Rejected idea #9: Protective Asset Allocation (PAA), as described by Wouter J. Keller and Jan Willem Keuning.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Wouter J. Keller and Jan Willem Keuning, "Protective Asset Allocation (PAA): A Simple Momentum-Based
+	Alternative for Term Deposits", SSRN 2759734, April 2016.
+	TrendXplorer (J.W. Keuning), "Introducing Protective Asset Allocation", April 2016.
+
+THE IDEA
+	A monthly dual-momentum allocation across 12 global asset-class ETFs, with crash protection driven by breadth.
+	On the last trading day of each month:
+	  - Momentum of each risky asset: MOM = month-end close / average of the last 13 month-end closes - 1.
+	  - Count n = number of the 12 risky assets with MOM > 0.
+	  - Bond fraction BF = (12 - n) / (12 - prot * 12 / 4), kept between 0% and 100%
+	    (prot = 2, the paper's high-protection PAA2: BF = (12 - n) / 6, so BF = 100% when n <= 6).
+	  - The rest (1 - BF) is split equally over the 6 risky assets with the highest MOM.
+	  - BF goes to the crash-protection asset: IEF (cpMode = 1), or whichever of SHY and IEF has the higher MOM (cpMode = 2).
+	Orders are filled at the next day's open. Positions are resized to their target weights each month
+	(only the differences are traded).
+
+CHOICES THE SOURCES LEAVE OPEN (see README.md)
+	- Crash-protection asset: IEF by default (cpMode = 1). cpMode = 2 rotates between SHY and IEF, the paper's
+	  alternative "safety" universe.
+	- Protection level: prot = 2 (PAA2) by default; prot = 1 (medium) and prot = 0 (low) are available.
+	- Fills at the next open rather than the month-end close.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), plus Fed Funds (%FFYE).
+	Imports from 2006-01-01 so the 13 month-end closes are available before the test starts on 1 May 2008,
+	the first trading day after HYG (the youngest ETF, from April 2007) has 13 month-end closes.
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea9.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,QQQ,IWM,VGK,EWJ,EEM,IYR,GSG,GLD,HYG,LQD,TLT {"risky"}
+	IncludeList:	IEF,SHY {"cp"}
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	2006-01-01
+	EndDate:	Latest
+	SaveAs:	RejectedIdea9.rtd
+
+Settings:
+	DataFile:	RejectedIdea9.rtd
+	StartDate:	2008-05-01
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #9"
+	SaveTestListAs:	?scriptpath?/RejectedIdea9_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea9_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea9_equity.csv
+
+Parameters:
+	cpMode:	1	// crash-protection asset: 1 = IEF (default), 2 = best of SHY and IEF by momentum
+	prot:	2	// protection factor: 2 = PAA2 high protection (default), 1 = medium, 0 = low
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// the last 13 month-end closes (m0 = latest month-end), carried forward between month-ends
+	m0:	if(EndOfMonth, C, m0[1])
+	m1:	if(EndOfMonth, m0[1], m1[1])
+	m2:	if(EndOfMonth, m1[1], m2[1])
+	m3:	if(EndOfMonth, m2[1], m3[1])
+	m4:	if(EndOfMonth, m3[1], m4[1])
+	m5:	if(EndOfMonth, m4[1], m5[1])
+	m6:	if(EndOfMonth, m5[1], m6[1])
+	m7:	if(EndOfMonth, m6[1], m7[1])
+	m8:	if(EndOfMonth, m7[1], m8[1])
+	m9:	if(EndOfMonth, m8[1], m9[1])
+	m10:	if(EndOfMonth, m9[1], m10[1])
+	m11:	if(EndOfMonth, m10[1], m11[1])
+	m12:	if(EndOfMonth, m11[1], m12[1])
+	sma13:	(m12 + m11 + m10 + m9 + m8 + m7 + m6 + m5 + m4 + m3 + m2 + m1 + m0) / 13
+	mom:	m0 / sma13 - 1
+	// breadth: number of risky assets with positive momentum
+	nGood:	#Sum InList("risky") and mom > 0
+	bf:	Min(1, Max(0, (12 - nGood) / (12 - prot * 12 / 4)))
+	rk:	#Rank if(InList("risky"), mom, nan)
+	// crash-protection asset
+	cpPick:	if(cpMode = 1, ?Symbol = "IEF", if(Extern($SHY, mom) > Extern($IEF, mom), ?Symbol = "SHY", ?Symbol = "IEF"))
+	// target weights in percent
+	wR:	if(InList("risky") and rk <= 6 and bf < 1, (1 - bf) / 6 * 100, 0)
+	wC:	if(cpPick and bf > 0, bf * 100, 0)
+	w:	wR + wC
+
+Strategy:	PAA
+	DynamicSizing:	True	// Quantity is the target weight; positions are resized to target at each month-end
+	QtyType:	Percent
+	Quantity:	if(EndOfMonth, w, nan)	// month-end signal, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	?Symbol = "SPY"
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

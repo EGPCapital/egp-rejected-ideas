@@ -16,6 +16,7 @@ This is a sample script series to demonstrate the tests as described. All care t
 | 6 | Rejected idea #6: "Frog in the Pan" momentum (S&P 500 stocks) | [RejectedIdea6](RejectedIdea6/) | |
 | 7 | Rejected idea #7: Low-volatility stocks (Russell 1000) | [RejectedIdea7](RejectedIdea7/) | |
 | 8 | Rejected idea #8: Volatility targeting on US equities (SPY) | [RejectedIdea8](RejectedIdea8/) | |
+| 9 | Rejected idea #9: Protective Asset Allocation (PAA) | [RejectedIdea9](RejectedIdea9/) | |
 
 ## Notes
 

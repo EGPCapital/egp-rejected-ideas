@@ -1,0 +1,300 @@
+Notes:
+	Rejected idea #10: Adaptive Asset Allocation (AAA), as described by Adam Butler, Michael Philbrick and Rodrigo Gordillo.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Adam Butler, Michael Philbrick and Rodrigo Gordillo (ReSolve Asset Management),
+	"Adaptive Asset Allocation: A Primer", 2015 revision (first written May 2012), SSRN 2328254.
+
+THE IDEA
+	A monthly tactical allocation across 10 global asset-class ETFs that combines momentum with
+	minimum-variance weighting based on recent volatility and correlation.
+	On the last trading day of each month:
+	  - Momentum of each ETF: close / close momLen trading days earlier - 1 (momLen = 126, about 6 months).
+	  - Select the topN (5) ETFs with the highest momentum.
+	  - Estimate the covariance matrix of the selected ETFs' daily returns over the last covLen (60) trading days.
+	  - Set the weights of the selected ETFs to the long-only, fully invested minimum-variance portfolio
+	    (weights >= 0, summing to 100%).
+	Orders are filled at the next day's open. Positions are resized to their target weights each month
+	(only the differences are traded).
+
+	The universe is SPY (US stocks), VGK (European stocks), EWJ (Japanese stocks), EEM (emerging market stocks),
+	VNQ (US REITs), RWX (international REITs), IEF (US 7-10 year Treasuries), TLT (US 20+ year Treasuries),
+	DBC (commodities) and GLD (gold).
+
+CHOICES THE SOURCE LEAVES OPEN (see README.md)
+	- Momentum lookback: 126 trading days (about 6 months).
+	- Covariance window: 60 trading days, the window the paper uses for its volatility estimates.
+	- ETFs: VNQ for US REITs and DBC for commodities.
+	- The long-only minimum-variance weights are found by pairwise coordinate descent: starting from equal
+	  weights, weight is shifted between each pair of selected ETFs while it lowers portfolio variance and
+	  keeps both weights at or above zero, repeated over 40 sweeps of all pairs.
+	- Fills at the next open rather than the month-end close.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), plus Fed Funds (%FFYE).
+	Imports from 2006-01-01 so that momentum and covariance are available before the test starts on 2 July 2007,
+	the first trading day after the June 2007 month-end, when RWX (the youngest ETF, from December 2006)
+	has more than 126 trading days of history.
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea10.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,VGK,EWJ,EEM,VNQ,RWX,IEF,TLT,DBC,GLD {"univ"}
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	2006-01-01
+	EndDate:	Latest
+	SaveAs:	RejectedIdea10.rtd
+
+Settings:
+	DataFile:	RejectedIdea10.rtd
+	StartDate:	2007-07-02
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #10"
+	SaveTestListAs:	?scriptpath?/RejectedIdea10_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea10_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea10_equity.csv
+
+Parameters:
+	wMode:	1	// weighting of the selected ETFs: 1 = minimum variance (default), 2 = equal weight (control), 3 = inverse volatility (control)
+	topN:	5	// number of ETFs selected by momentum
+	momLen:	126	// momentum lookback in trading days
+	covLen:	60	// covariance / volatility window in trading days
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// daily simple return
+	ret:	C / C[1] - 1
+	// 6-month momentum: close / close momLen trading days earlier - 1
+	mom:	C / C[momLen] - 1
+	rk:	#Rank if(InList("univ"), mom, nan)
+	sel:	InList("univ") and rk <= topN
+	// position of this ETF in the fixed universe order (1..10)
+	uidx:	1 * (?Symbol = "SPY") + 2 * (?Symbol = "VGK") + 3 * (?Symbol = "EWJ") + 4 * (?Symbol = "EEM") + 5 * (?Symbol = "VNQ") + 6 * (?Symbol = "RWX") + 7 * (?Symbol = "IEF") + 8 * (?Symbol = "TLT") + 9 * (?Symbol = "DBC") + 10 * (?Symbol = "GLD")
+	// slot of this ETF among the selected ETFs, in universe order (1..topN); 0 if not selected
+	slot:	if(sel, 1 + if(uidx > 1, Extern($SPY, sel), 0) + if(uidx > 2, Extern($VGK, sel), 0) + if(uidx > 3, Extern($EWJ, sel), 0) + if(uidx > 4, Extern($EEM, sel), 0) + if(uidx > 5, Extern($VNQ, sel), 0) + if(uidx > 6, Extern($RWX, sel), 0) + if(uidx > 7, Extern($IEF, sel), 0) + if(uidx > 8, Extern($TLT, sel), 0) + if(uidx > 9, Extern($DBC, sel), 0) + if(uidx > 10, Extern($GLD, sel), 0), 0)
+
+	// rolling 60-day covariance of daily returns, from recursive cumulative sums
+	csR:	if(IsNaN(csR[1]), 0, csR[1]) + if(not IsNaN(ret), ret, 0)
+	csRL:	csR[covLen]
+	ppSPY:	ret * Extern($SPY, ret)
+	csPSPY:	if(IsNaN(csPSPY[1]), 0, csPSPY[1]) + if(not IsNaN(ppSPY), ppSPY, 0)
+	csPLSPY:	csPSPY[covLen]
+	cvSPY:	((csPSPY - csPLSPY) - (csR - csRL) * (Extern($SPY, csR) - Extern($SPY, csRL)) / covLen) / covLen
+	ppVGK:	ret * Extern($VGK, ret)
+	csPVGK:	if(IsNaN(csPVGK[1]), 0, csPVGK[1]) + if(not IsNaN(ppVGK), ppVGK, 0)
+	csPLVGK:	csPVGK[covLen]
+	cvVGK:	((csPVGK - csPLVGK) - (csR - csRL) * (Extern($VGK, csR) - Extern($VGK, csRL)) / covLen) / covLen
+	ppEWJ:	ret * Extern($EWJ, ret)
+	csPEWJ:	if(IsNaN(csPEWJ[1]), 0, csPEWJ[1]) + if(not IsNaN(ppEWJ), ppEWJ, 0)
+	csPLEWJ:	csPEWJ[covLen]
+	cvEWJ:	((csPEWJ - csPLEWJ) - (csR - csRL) * (Extern($EWJ, csR) - Extern($EWJ, csRL)) / covLen) / covLen
+	ppEEM:	ret * Extern($EEM, ret)
+	csPEEM:	if(IsNaN(csPEEM[1]), 0, csPEEM[1]) + if(not IsNaN(ppEEM), ppEEM, 0)
+	csPLEEM:	csPEEM[covLen]
+	cvEEM:	((csPEEM - csPLEEM) - (csR - csRL) * (Extern($EEM, csR) - Extern($EEM, csRL)) / covLen) / covLen
+	ppVNQ:	ret * Extern($VNQ, ret)
+	csPVNQ:	if(IsNaN(csPVNQ[1]), 0, csPVNQ[1]) + if(not IsNaN(ppVNQ), ppVNQ, 0)
+	csPLVNQ:	csPVNQ[covLen]
+	cvVNQ:	((csPVNQ - csPLVNQ) - (csR - csRL) * (Extern($VNQ, csR) - Extern($VNQ, csRL)) / covLen) / covLen
+	ppRWX:	ret * Extern($RWX, ret)
+	csPRWX:	if(IsNaN(csPRWX[1]), 0, csPRWX[1]) + if(not IsNaN(ppRWX), ppRWX, 0)
+	csPLRWX:	csPRWX[covLen]
+	cvRWX:	((csPRWX - csPLRWX) - (csR - csRL) * (Extern($RWX, csR) - Extern($RWX, csRL)) / covLen) / covLen
+	ppIEF:	ret * Extern($IEF, ret)
+	csPIEF:	if(IsNaN(csPIEF[1]), 0, csPIEF[1]) + if(not IsNaN(ppIEF), ppIEF, 0)
+	csPLIEF:	csPIEF[covLen]
+	cvIEF:	((csPIEF - csPLIEF) - (csR - csRL) * (Extern($IEF, csR) - Extern($IEF, csRL)) / covLen) / covLen
+	ppTLT:	ret * Extern($TLT, ret)
+	csPTLT:	if(IsNaN(csPTLT[1]), 0, csPTLT[1]) + if(not IsNaN(ppTLT), ppTLT, 0)
+	csPLTLT:	csPTLT[covLen]
+	cvTLT:	((csPTLT - csPLTLT) - (csR - csRL) * (Extern($TLT, csR) - Extern($TLT, csRL)) / covLen) / covLen
+	ppDBC:	ret * Extern($DBC, ret)
+	csPDBC:	if(IsNaN(csPDBC[1]), 0, csPDBC[1]) + if(not IsNaN(ppDBC), ppDBC, 0)
+	csPLDBC:	csPDBC[covLen]
+	cvDBC:	((csPDBC - csPLDBC) - (csR - csRL) * (Extern($DBC, csR) - Extern($DBC, csRL)) / covLen) / covLen
+	ppGLD:	ret * Extern($GLD, ret)
+	csPGLD:	if(IsNaN(csPGLD[1]), 0, csPGLD[1]) + if(not IsNaN(ppGLD), ppGLD, 0)
+	csPLGLD:	csPGLD[covLen]
+	cvGLD:	((csPGLD - csPLGLD) - (csR - csRL) * (Extern($GLD, csR) - Extern($GLD, csRL)) / covLen) / covLen
+
+	// covariance of this ETF with the ETF in slot q of the selected set
+	ks1:	if(Extern($SPY, slot) = 1, cvSPY, 0) + if(Extern($VGK, slot) = 1, cvVGK, 0) + if(Extern($EWJ, slot) = 1, cvEWJ, 0) + if(Extern($EEM, slot) = 1, cvEEM, 0) + if(Extern($VNQ, slot) = 1, cvVNQ, 0) + if(Extern($RWX, slot) = 1, cvRWX, 0) + if(Extern($IEF, slot) = 1, cvIEF, 0) + if(Extern($TLT, slot) = 1, cvTLT, 0) + if(Extern($DBC, slot) = 1, cvDBC, 0) + if(Extern($GLD, slot) = 1, cvGLD, 0)
+	ks2:	if(Extern($SPY, slot) = 2, cvSPY, 0) + if(Extern($VGK, slot) = 2, cvVGK, 0) + if(Extern($EWJ, slot) = 2, cvEWJ, 0) + if(Extern($EEM, slot) = 2, cvEEM, 0) + if(Extern($VNQ, slot) = 2, cvVNQ, 0) + if(Extern($RWX, slot) = 2, cvRWX, 0) + if(Extern($IEF, slot) = 2, cvIEF, 0) + if(Extern($TLT, slot) = 2, cvTLT, 0) + if(Extern($DBC, slot) = 2, cvDBC, 0) + if(Extern($GLD, slot) = 2, cvGLD, 0)
+	ks3:	if(Extern($SPY, slot) = 3, cvSPY, 0) + if(Extern($VGK, slot) = 3, cvVGK, 0) + if(Extern($EWJ, slot) = 3, cvEWJ, 0) + if(Extern($EEM, slot) = 3, cvEEM, 0) + if(Extern($VNQ, slot) = 3, cvVNQ, 0) + if(Extern($RWX, slot) = 3, cvRWX, 0) + if(Extern($IEF, slot) = 3, cvIEF, 0) + if(Extern($TLT, slot) = 3, cvTLT, 0) + if(Extern($DBC, slot) = 3, cvDBC, 0) + if(Extern($GLD, slot) = 3, cvGLD, 0)
+	ks4:	if(Extern($SPY, slot) = 4, cvSPY, 0) + if(Extern($VGK, slot) = 4, cvVGK, 0) + if(Extern($EWJ, slot) = 4, cvEWJ, 0) + if(Extern($EEM, slot) = 4, cvEEM, 0) + if(Extern($VNQ, slot) = 4, cvVNQ, 0) + if(Extern($RWX, slot) = 4, cvRWX, 0) + if(Extern($IEF, slot) = 4, cvIEF, 0) + if(Extern($TLT, slot) = 4, cvTLT, 0) + if(Extern($DBC, slot) = 4, cvDBC, 0) + if(Extern($GLD, slot) = 4, cvGLD, 0)
+	ks5:	if(Extern($SPY, slot) = 5, cvSPY, 0) + if(Extern($VGK, slot) = 5, cvVGK, 0) + if(Extern($EWJ, slot) = 5, cvEWJ, 0) + if(Extern($EEM, slot) = 5, cvEEM, 0) + if(Extern($VNQ, slot) = 5, cvVNQ, 0) + if(Extern($RWX, slot) = 5, cvRWX, 0) + if(Extern($IEF, slot) = 5, cvIEF, 0) + if(Extern($TLT, slot) = 5, cvTLT, 0) + if(Extern($DBC, slot) = 5, cvDBC, 0) + if(Extern($GLD, slot) = 5, cvGLD, 0)
+	// covariance between slot p and slot q of the selected ETFs
+	S11:	if(Extern($SPY, slot) = 1, Extern($SPY, ks1), 0) + if(Extern($VGK, slot) = 1, Extern($VGK, ks1), 0) + if(Extern($EWJ, slot) = 1, Extern($EWJ, ks1), 0) + if(Extern($EEM, slot) = 1, Extern($EEM, ks1), 0) + if(Extern($VNQ, slot) = 1, Extern($VNQ, ks1), 0) + if(Extern($RWX, slot) = 1, Extern($RWX, ks1), 0) + if(Extern($IEF, slot) = 1, Extern($IEF, ks1), 0) + if(Extern($TLT, slot) = 1, Extern($TLT, ks1), 0) + if(Extern($DBC, slot) = 1, Extern($DBC, ks1), 0) + if(Extern($GLD, slot) = 1, Extern($GLD, ks1), 0)
+	S12:	if(Extern($SPY, slot) = 1, Extern($SPY, ks2), 0) + if(Extern($VGK, slot) = 1, Extern($VGK, ks2), 0) + if(Extern($EWJ, slot) = 1, Extern($EWJ, ks2), 0) + if(Extern($EEM, slot) = 1, Extern($EEM, ks2), 0) + if(Extern($VNQ, slot) = 1, Extern($VNQ, ks2), 0) + if(Extern($RWX, slot) = 1, Extern($RWX, ks2), 0) + if(Extern($IEF, slot) = 1, Extern($IEF, ks2), 0) + if(Extern($TLT, slot) = 1, Extern($TLT, ks2), 0) + if(Extern($DBC, slot) = 1, Extern($DBC, ks2), 0) + if(Extern($GLD, slot) = 1, Extern($GLD, ks2), 0)
+	S21:	S12
+	S13:	if(Extern($SPY, slot) = 1, Extern($SPY, ks3), 0) + if(Extern($VGK, slot) = 1, Extern($VGK, ks3), 0) + if(Extern($EWJ, slot) = 1, Extern($EWJ, ks3), 0) + if(Extern($EEM, slot) = 1, Extern($EEM, ks3), 0) + if(Extern($VNQ, slot) = 1, Extern($VNQ, ks3), 0) + if(Extern($RWX, slot) = 1, Extern($RWX, ks3), 0) + if(Extern($IEF, slot) = 1, Extern($IEF, ks3), 0) + if(Extern($TLT, slot) = 1, Extern($TLT, ks3), 0) + if(Extern($DBC, slot) = 1, Extern($DBC, ks3), 0) + if(Extern($GLD, slot) = 1, Extern($GLD, ks3), 0)
+	S31:	S13
+	S14:	if(Extern($SPY, slot) = 1, Extern($SPY, ks4), 0) + if(Extern($VGK, slot) = 1, Extern($VGK, ks4), 0) + if(Extern($EWJ, slot) = 1, Extern($EWJ, ks4), 0) + if(Extern($EEM, slot) = 1, Extern($EEM, ks4), 0) + if(Extern($VNQ, slot) = 1, Extern($VNQ, ks4), 0) + if(Extern($RWX, slot) = 1, Extern($RWX, ks4), 0) + if(Extern($IEF, slot) = 1, Extern($IEF, ks4), 0) + if(Extern($TLT, slot) = 1, Extern($TLT, ks4), 0) + if(Extern($DBC, slot) = 1, Extern($DBC, ks4), 0) + if(Extern($GLD, slot) = 1, Extern($GLD, ks4), 0)
+	S41:	S14
+	S15:	if(Extern($SPY, slot) = 1, Extern($SPY, ks5), 0) + if(Extern($VGK, slot) = 1, Extern($VGK, ks5), 0) + if(Extern($EWJ, slot) = 1, Extern($EWJ, ks5), 0) + if(Extern($EEM, slot) = 1, Extern($EEM, ks5), 0) + if(Extern($VNQ, slot) = 1, Extern($VNQ, ks5), 0) + if(Extern($RWX, slot) = 1, Extern($RWX, ks5), 0) + if(Extern($IEF, slot) = 1, Extern($IEF, ks5), 0) + if(Extern($TLT, slot) = 1, Extern($TLT, ks5), 0) + if(Extern($DBC, slot) = 1, Extern($DBC, ks5), 0) + if(Extern($GLD, slot) = 1, Extern($GLD, ks5), 0)
+	S51:	S15
+	S22:	if(Extern($SPY, slot) = 2, Extern($SPY, ks2), 0) + if(Extern($VGK, slot) = 2, Extern($VGK, ks2), 0) + if(Extern($EWJ, slot) = 2, Extern($EWJ, ks2), 0) + if(Extern($EEM, slot) = 2, Extern($EEM, ks2), 0) + if(Extern($VNQ, slot) = 2, Extern($VNQ, ks2), 0) + if(Extern($RWX, slot) = 2, Extern($RWX, ks2), 0) + if(Extern($IEF, slot) = 2, Extern($IEF, ks2), 0) + if(Extern($TLT, slot) = 2, Extern($TLT, ks2), 0) + if(Extern($DBC, slot) = 2, Extern($DBC, ks2), 0) + if(Extern($GLD, slot) = 2, Extern($GLD, ks2), 0)
+	S23:	if(Extern($SPY, slot) = 2, Extern($SPY, ks3), 0) + if(Extern($VGK, slot) = 2, Extern($VGK, ks3), 0) + if(Extern($EWJ, slot) = 2, Extern($EWJ, ks3), 0) + if(Extern($EEM, slot) = 2, Extern($EEM, ks3), 0) + if(Extern($VNQ, slot) = 2, Extern($VNQ, ks3), 0) + if(Extern($RWX, slot) = 2, Extern($RWX, ks3), 0) + if(Extern($IEF, slot) = 2, Extern($IEF, ks3), 0) + if(Extern($TLT, slot) = 2, Extern($TLT, ks3), 0) + if(Extern($DBC, slot) = 2, Extern($DBC, ks3), 0) + if(Extern($GLD, slot) = 2, Extern($GLD, ks3), 0)
+	S32:	S23
+	S24:	if(Extern($SPY, slot) = 2, Extern($SPY, ks4), 0) + if(Extern($VGK, slot) = 2, Extern($VGK, ks4), 0) + if(Extern($EWJ, slot) = 2, Extern($EWJ, ks4), 0) + if(Extern($EEM, slot) = 2, Extern($EEM, ks4), 0) + if(Extern($VNQ, slot) = 2, Extern($VNQ, ks4), 0) + if(Extern($RWX, slot) = 2, Extern($RWX, ks4), 0) + if(Extern($IEF, slot) = 2, Extern($IEF, ks4), 0) + if(Extern($TLT, slot) = 2, Extern($TLT, ks4), 0) + if(Extern($DBC, slot) = 2, Extern($DBC, ks4), 0) + if(Extern($GLD, slot) = 2, Extern($GLD, ks4), 0)
+	S42:	S24
+	S25:	if(Extern($SPY, slot) = 2, Extern($SPY, ks5), 0) + if(Extern($VGK, slot) = 2, Extern($VGK, ks5), 0) + if(Extern($EWJ, slot) = 2, Extern($EWJ, ks5), 0) + if(Extern($EEM, slot) = 2, Extern($EEM, ks5), 0) + if(Extern($VNQ, slot) = 2, Extern($VNQ, ks5), 0) + if(Extern($RWX, slot) = 2, Extern($RWX, ks5), 0) + if(Extern($IEF, slot) = 2, Extern($IEF, ks5), 0) + if(Extern($TLT, slot) = 2, Extern($TLT, ks5), 0) + if(Extern($DBC, slot) = 2, Extern($DBC, ks5), 0) + if(Extern($GLD, slot) = 2, Extern($GLD, ks5), 0)
+	S52:	S25
+	S33:	if(Extern($SPY, slot) = 3, Extern($SPY, ks3), 0) + if(Extern($VGK, slot) = 3, Extern($VGK, ks3), 0) + if(Extern($EWJ, slot) = 3, Extern($EWJ, ks3), 0) + if(Extern($EEM, slot) = 3, Extern($EEM, ks3), 0) + if(Extern($VNQ, slot) = 3, Extern($VNQ, ks3), 0) + if(Extern($RWX, slot) = 3, Extern($RWX, ks3), 0) + if(Extern($IEF, slot) = 3, Extern($IEF, ks3), 0) + if(Extern($TLT, slot) = 3, Extern($TLT, ks3), 0) + if(Extern($DBC, slot) = 3, Extern($DBC, ks3), 0) + if(Extern($GLD, slot) = 3, Extern($GLD, ks3), 0)
+	S34:	if(Extern($SPY, slot) = 3, Extern($SPY, ks4), 0) + if(Extern($VGK, slot) = 3, Extern($VGK, ks4), 0) + if(Extern($EWJ, slot) = 3, Extern($EWJ, ks4), 0) + if(Extern($EEM, slot) = 3, Extern($EEM, ks4), 0) + if(Extern($VNQ, slot) = 3, Extern($VNQ, ks4), 0) + if(Extern($RWX, slot) = 3, Extern($RWX, ks4), 0) + if(Extern($IEF, slot) = 3, Extern($IEF, ks4), 0) + if(Extern($TLT, slot) = 3, Extern($TLT, ks4), 0) + if(Extern($DBC, slot) = 3, Extern($DBC, ks4), 0) + if(Extern($GLD, slot) = 3, Extern($GLD, ks4), 0)
+	S43:	S34
+	S35:	if(Extern($SPY, slot) = 3, Extern($SPY, ks5), 0) + if(Extern($VGK, slot) = 3, Extern($VGK, ks5), 0) + if(Extern($EWJ, slot) = 3, Extern($EWJ, ks5), 0) + if(Extern($EEM, slot) = 3, Extern($EEM, ks5), 0) + if(Extern($VNQ, slot) = 3, Extern($VNQ, ks5), 0) + if(Extern($RWX, slot) = 3, Extern($RWX, ks5), 0) + if(Extern($IEF, slot) = 3, Extern($IEF, ks5), 0) + if(Extern($TLT, slot) = 3, Extern($TLT, ks5), 0) + if(Extern($DBC, slot) = 3, Extern($DBC, ks5), 0) + if(Extern($GLD, slot) = 3, Extern($GLD, ks5), 0)
+	S53:	S35
+	S44:	if(Extern($SPY, slot) = 4, Extern($SPY, ks4), 0) + if(Extern($VGK, slot) = 4, Extern($VGK, ks4), 0) + if(Extern($EWJ, slot) = 4, Extern($EWJ, ks4), 0) + if(Extern($EEM, slot) = 4, Extern($EEM, ks4), 0) + if(Extern($VNQ, slot) = 4, Extern($VNQ, ks4), 0) + if(Extern($RWX, slot) = 4, Extern($RWX, ks4), 0) + if(Extern($IEF, slot) = 4, Extern($IEF, ks4), 0) + if(Extern($TLT, slot) = 4, Extern($TLT, ks4), 0) + if(Extern($DBC, slot) = 4, Extern($DBC, ks4), 0) + if(Extern($GLD, slot) = 4, Extern($GLD, ks4), 0)
+	S45:	if(Extern($SPY, slot) = 4, Extern($SPY, ks5), 0) + if(Extern($VGK, slot) = 4, Extern($VGK, ks5), 0) + if(Extern($EWJ, slot) = 4, Extern($EWJ, ks5), 0) + if(Extern($EEM, slot) = 4, Extern($EEM, ks5), 0) + if(Extern($VNQ, slot) = 4, Extern($VNQ, ks5), 0) + if(Extern($RWX, slot) = 4, Extern($RWX, ks5), 0) + if(Extern($IEF, slot) = 4, Extern($IEF, ks5), 0) + if(Extern($TLT, slot) = 4, Extern($TLT, ks5), 0) + if(Extern($DBC, slot) = 4, Extern($DBC, ks5), 0) + if(Extern($GLD, slot) = 4, Extern($GLD, ks5), 0)
+	S54:	S45
+	S55:	if(Extern($SPY, slot) = 5, Extern($SPY, ks5), 0) + if(Extern($VGK, slot) = 5, Extern($VGK, ks5), 0) + if(Extern($EWJ, slot) = 5, Extern($EWJ, ks5), 0) + if(Extern($EEM, slot) = 5, Extern($EEM, ks5), 0) + if(Extern($VNQ, slot) = 5, Extern($VNQ, ks5), 0) + if(Extern($RWX, slot) = 5, Extern($RWX, ks5), 0) + if(Extern($IEF, slot) = 5, Extern($IEF, ks5), 0) + if(Extern($TLT, slot) = 5, Extern($TLT, ks5), 0) + if(Extern($DBC, slot) = 5, Extern($DBC, ks5), 0) + if(Extern($GLD, slot) = 5, Extern($GLD, ks5), 0)
+
+	// long-only minimum-variance weights of the five slots (mv1..mv5).
+	// Pairwise coordinate descent on the simplex: start from equal weights and, for each pair of
+	// slots, shift as much weight between them as lowers portfolio variance, keeping both weights >= 0.
+	// 40 sweeps over all ten pairs.
+	x0_10_1:	0.2
+	x0_10_2:	0.2
+	x0_10_3:	0.2
+	x0_10_4:	0.2
+	x0_10_5:	0.2
+#repeat k from 1 to 40
+	x{k}_0_1:	x{k-1}_10_1
+	x{k}_0_2:	x{k-1}_10_2
+	x{k}_0_3:	x{k-1}_10_3
+	x{k}_0_4:	x{k-1}_10_4
+	x{k}_0_5:	x{k-1}_10_5
+	g{k}_1:	(S11 - S21) * x{k}_0_1 + (S12 - S22) * x{k}_0_2 + (S13 - S23) * x{k}_0_3 + (S14 - S24) * x{k}_0_4 + (S15 - S25) * x{k}_0_5
+	d{k}_1:	Min(x{k}_0_2, Max(-x{k}_0_1, -g{k}_1 / (S11 - 2 * S12 + S22)))
+	x{k}_1_1:	x{k}_0_1 + d{k}_1
+	x{k}_1_2:	x{k}_0_2 - d{k}_1
+	x{k}_1_3:	x{k}_0_3
+	x{k}_1_4:	x{k}_0_4
+	x{k}_1_5:	x{k}_0_5
+	g{k}_2:	(S11 - S31) * x{k}_1_1 + (S12 - S32) * x{k}_1_2 + (S13 - S33) * x{k}_1_3 + (S14 - S34) * x{k}_1_4 + (S15 - S35) * x{k}_1_5
+	d{k}_2:	Min(x{k}_1_3, Max(-x{k}_1_1, -g{k}_2 / (S11 - 2 * S13 + S33)))
+	x{k}_2_1:	x{k}_1_1 + d{k}_2
+	x{k}_2_2:	x{k}_1_2
+	x{k}_2_3:	x{k}_1_3 - d{k}_2
+	x{k}_2_4:	x{k}_1_4
+	x{k}_2_5:	x{k}_1_5
+	g{k}_3:	(S11 - S41) * x{k}_2_1 + (S12 - S42) * x{k}_2_2 + (S13 - S43) * x{k}_2_3 + (S14 - S44) * x{k}_2_4 + (S15 - S45) * x{k}_2_5
+	d{k}_3:	Min(x{k}_2_4, Max(-x{k}_2_1, -g{k}_3 / (S11 - 2 * S14 + S44)))
+	x{k}_3_1:	x{k}_2_1 + d{k}_3
+	x{k}_3_2:	x{k}_2_2
+	x{k}_3_3:	x{k}_2_3
+	x{k}_3_4:	x{k}_2_4 - d{k}_3
+	x{k}_3_5:	x{k}_2_5
+	g{k}_4:	(S11 - S51) * x{k}_3_1 + (S12 - S52) * x{k}_3_2 + (S13 - S53) * x{k}_3_3 + (S14 - S54) * x{k}_3_4 + (S15 - S55) * x{k}_3_5
+	d{k}_4:	Min(x{k}_3_5, Max(-x{k}_3_1, -g{k}_4 / (S11 - 2 * S15 + S55)))
+	x{k}_4_1:	x{k}_3_1 + d{k}_4
+	x{k}_4_2:	x{k}_3_2
+	x{k}_4_3:	x{k}_3_3
+	x{k}_4_4:	x{k}_3_4
+	x{k}_4_5:	x{k}_3_5 - d{k}_4
+	g{k}_5:	(S21 - S31) * x{k}_4_1 + (S22 - S32) * x{k}_4_2 + (S23 - S33) * x{k}_4_3 + (S24 - S34) * x{k}_4_4 + (S25 - S35) * x{k}_4_5
+	d{k}_5:	Min(x{k}_4_3, Max(-x{k}_4_2, -g{k}_5 / (S22 - 2 * S23 + S33)))
+	x{k}_5_1:	x{k}_4_1
+	x{k}_5_2:	x{k}_4_2 + d{k}_5
+	x{k}_5_3:	x{k}_4_3 - d{k}_5
+	x{k}_5_4:	x{k}_4_4
+	x{k}_5_5:	x{k}_4_5
+	g{k}_6:	(S21 - S41) * x{k}_5_1 + (S22 - S42) * x{k}_5_2 + (S23 - S43) * x{k}_5_3 + (S24 - S44) * x{k}_5_4 + (S25 - S45) * x{k}_5_5
+	d{k}_6:	Min(x{k}_5_4, Max(-x{k}_5_2, -g{k}_6 / (S22 - 2 * S24 + S44)))
+	x{k}_6_1:	x{k}_5_1
+	x{k}_6_2:	x{k}_5_2 + d{k}_6
+	x{k}_6_3:	x{k}_5_3
+	x{k}_6_4:	x{k}_5_4 - d{k}_6
+	x{k}_6_5:	x{k}_5_5
+	g{k}_7:	(S21 - S51) * x{k}_6_1 + (S22 - S52) * x{k}_6_2 + (S23 - S53) * x{k}_6_3 + (S24 - S54) * x{k}_6_4 + (S25 - S55) * x{k}_6_5
+	d{k}_7:	Min(x{k}_6_5, Max(-x{k}_6_2, -g{k}_7 / (S22 - 2 * S25 + S55)))
+	x{k}_7_1:	x{k}_6_1
+	x{k}_7_2:	x{k}_6_2 + d{k}_7
+	x{k}_7_3:	x{k}_6_3
+	x{k}_7_4:	x{k}_6_4
+	x{k}_7_5:	x{k}_6_5 - d{k}_7
+	g{k}_8:	(S31 - S41) * x{k}_7_1 + (S32 - S42) * x{k}_7_2 + (S33 - S43) * x{k}_7_3 + (S34 - S44) * x{k}_7_4 + (S35 - S45) * x{k}_7_5
+	d{k}_8:	Min(x{k}_7_4, Max(-x{k}_7_3, -g{k}_8 / (S33 - 2 * S34 + S44)))
+	x{k}_8_1:	x{k}_7_1
+	x{k}_8_2:	x{k}_7_2
+	x{k}_8_3:	x{k}_7_3 + d{k}_8
+	x{k}_8_4:	x{k}_7_4 - d{k}_8
+	x{k}_8_5:	x{k}_7_5
+	g{k}_9:	(S31 - S51) * x{k}_8_1 + (S32 - S52) * x{k}_8_2 + (S33 - S53) * x{k}_8_3 + (S34 - S54) * x{k}_8_4 + (S35 - S55) * x{k}_8_5
+	d{k}_9:	Min(x{k}_8_5, Max(-x{k}_8_3, -g{k}_9 / (S33 - 2 * S35 + S55)))
+	x{k}_9_1:	x{k}_8_1
+	x{k}_9_2:	x{k}_8_2
+	x{k}_9_3:	x{k}_8_3 + d{k}_9
+	x{k}_9_4:	x{k}_8_4
+	x{k}_9_5:	x{k}_8_5 - d{k}_9
+	g{k}_10:	(S41 - S51) * x{k}_9_1 + (S42 - S52) * x{k}_9_2 + (S43 - S53) * x{k}_9_3 + (S44 - S54) * x{k}_9_4 + (S45 - S55) * x{k}_9_5
+	d{k}_10:	Min(x{k}_9_5, Max(-x{k}_9_4, -g{k}_10 / (S44 - 2 * S45 + S55)))
+	x{k}_10_1:	x{k}_9_1
+	x{k}_10_2:	x{k}_9_2
+	x{k}_10_3:	x{k}_9_3
+	x{k}_10_4:	x{k}_9_4 + d{k}_10
+	x{k}_10_5:	x{k}_9_5 - d{k}_10
+#endrepeat
+	mv1:	x40_10_1
+	mv2:	x40_10_2
+	mv3:	x40_10_3
+	mv4:	x40_10_4
+	mv5:	x40_10_5
+
+	// inverse-volatility weights of the selected ETFs (control, wMode = 3)
+	csQ:	if(IsNaN(csQ[1]), 0, csQ[1]) + if(not IsNaN(ret), ret * ret, 0)
+	csQL:	csQ[covLen]
+	sd:	Sqr((csQ - csQL) / covLen - ((csR - csRL) / covLen) ^ 2)
+	iv1:	if(Extern($SPY, slot) = 1, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 1, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 1, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 1, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 1, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 1, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 1, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 1, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 1, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 1, 1 / Extern($GLD, sd), 0)
+	iv2:	if(Extern($SPY, slot) = 2, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 2, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 2, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 2, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 2, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 2, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 2, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 2, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 2, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 2, 1 / Extern($GLD, sd), 0)
+	iv3:	if(Extern($SPY, slot) = 3, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 3, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 3, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 3, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 3, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 3, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 3, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 3, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 3, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 3, 1 / Extern($GLD, sd), 0)
+	iv4:	if(Extern($SPY, slot) = 4, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 4, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 4, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 4, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 4, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 4, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 4, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 4, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 4, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 4, 1 / Extern($GLD, sd), 0)
+	iv5:	if(Extern($SPY, slot) = 5, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 5, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 5, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 5, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 5, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 5, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 5, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 5, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 5, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 5, 1 / Extern($GLD, sd), 0)
+	ivSum:	iv1 + iv2 + iv3 + iv4 + iv5
+
+	// target weight of this ETF, in percent
+	wMV:	if(sel, if(slot = 1, mv1, 0) + if(slot = 2, mv2, 0) + if(slot = 3, mv3, 0) + if(slot = 4, mv4, 0) + if(slot = 5, mv5, 0), 0)
+	wIV:	if(sel, (if(slot = 1, iv1, 0) + if(slot = 2, iv2, 0) + if(slot = 3, iv3, 0) + if(slot = 4, iv4, 0) + if(slot = 5, iv5, 0)) / ivSum, 0)
+	wEW:	if(sel, 1 / topN, 0)
+	w:	100 * if(wMode = 1, wMV, if(wMode = 2, wEW, wIV))
+
+Strategy:	AAA
+	DynamicSizing:	True	// Quantity is the target weight; positions are resized to target at each month-end
+	QtyType:	Percent
+	Quantity:	if(EndOfMonth, w, nan)	// month-end signal, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	?Symbol = "SPY"
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

@@ -17,6 +17,7 @@ This is a sample script series to demonstrate the tests as described. All care t
 | 7 | Rejected idea #7: Low-volatility stocks (Russell 1000) | [RejectedIdea7](RejectedIdea7/) | |
 | 8 | Rejected idea #8: Volatility targeting on US equities (SPY) | [RejectedIdea8](RejectedIdea8/) | |
 | 9 | Rejected idea #9: Protective Asset Allocation (PAA) | [RejectedIdea9](RejectedIdea9/) | |
+| 10 | Rejected idea #10: Adaptive Asset Allocation (AAA) | [RejectedIdea10](RejectedIdea10/) | |
 
 ## Notes
 

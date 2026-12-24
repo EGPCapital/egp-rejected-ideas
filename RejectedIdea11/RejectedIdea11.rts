@@ -1,0 +1,144 @@
+Notes:
+	Rejected idea #11: Ensemble trend-following on US equities (SPY), as described by Nathan Faber of Newfound Research.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Nathan Faber (Newfound Research), "Tightening the Uncertain Payout of Trend-Following",
+	Flirting with Models, 28 January 2019.
+	https://blog.thinknewfound.com/2019/01/tightening-the-uncertain-payout-of-trend-following/
+
+THE IDEA
+	A single trend-following rule depends on one way of measuring the trend and one lookback length, so its
+	results are sensitive to those choices (model specification risk). Newfound's note blends many versions:
+	three ways of measuring trend, each with lookback windows from 4 to 16 months, and holds the average.
+	On the last trading day of each month, using month-end closes:
+	  - Time-series momentum: for each lookback L from 4 to 16 months, the model is long SPY if the
+	    total return over the last L months is positive, otherwise it holds T-bills.
+	  - Price minus moving average: long SPY if the month-end close is above the average of the last L
+	    month-end closes (this month included), otherwise T-bills.
+	  - Exponentially weighted moving average: long SPY if the month-end close is above an EWMA of
+	    month-end closes with span L, otherwise T-bills.
+	The portfolio holds SPY at a weight equal to the share of the models that are long, and T-bills (BIL)
+	for the rest. Orders are filled at the next day's open. Weights are reset to target each month.
+
+CHOICES THE SOURCE LEAVES OPEN (see README.md)
+	- Month-end closes are used for all three measures, matching the monthly rebalance.
+	- The EWMA span is set equal to the lookback L in months, with smoothing factor 2 / (L + 1).
+	- T-bills are held through BIL (1-3 month Treasury bills).
+	- Fills at the next open after the month-end signal.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), plus the Fed Funds
+	effective rate (%FFYE).
+	Imports from 1993-01-29 so the moving averages and EWMAs are established before the test starts on
+	1 June 2007, the first trading day after BIL's first month-end.
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea11.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,BIL {"univ"}
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	1993-01-29
+	EndDate:	Latest
+	SaveAs:	RejectedIdea11.rtd
+
+Settings:
+	DataFile:	RejectedIdea11.rtd
+	StartDate:	2007-06-01
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #11"
+	SaveTestListAs:	?scriptpath?/RejectedIdea11_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea11_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea11_equity.csv
+
+Parameters:
+	blend:	1	// 1 = composite of all three trend measures (default), 2 = time-series momentum ensemble, 3 = moving-average ensemble, 4 = EWMA ensemble
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// SPY month-end closes, m0 = latest month-end, m1 = one month earlier, ... m16 = 16 months earlier
+	m0:	if(EndOfMonth, C, m0[1])
+	m1:	if(EndOfMonth, m0[1], m1[1])
+	m2:	if(EndOfMonth, m1[1], m2[1])
+	m3:	if(EndOfMonth, m2[1], m3[1])
+	m4:	if(EndOfMonth, m3[1], m4[1])
+	m5:	if(EndOfMonth, m4[1], m5[1])
+	m6:	if(EndOfMonth, m5[1], m6[1])
+	m7:	if(EndOfMonth, m6[1], m7[1])
+	m8:	if(EndOfMonth, m7[1], m8[1])
+	m9:	if(EndOfMonth, m8[1], m9[1])
+	m10:	if(EndOfMonth, m9[1], m10[1])
+	m11:	if(EndOfMonth, m10[1], m11[1])
+	m12:	if(EndOfMonth, m11[1], m12[1])
+	m13:	if(EndOfMonth, m12[1], m13[1])
+	m14:	if(EndOfMonth, m13[1], m14[1])
+	m15:	if(EndOfMonth, m14[1], m15[1])
+	m16:	if(EndOfMonth, m15[1], m16[1])
+
+	// EWMA of SPY month-end closes, span L months, smoothing 2 / (L + 1)
+	e4:	if(EndOfMonth, if(IsNaN(e4[1]), C, 0.400000 * C + 0.600000 * e4[1]), e4[1])
+	e5:	if(EndOfMonth, if(IsNaN(e5[1]), C, 0.333333 * C + 0.666667 * e5[1]), e5[1])
+	e6:	if(EndOfMonth, if(IsNaN(e6[1]), C, 0.285714 * C + 0.714286 * e6[1]), e6[1])
+	e7:	if(EndOfMonth, if(IsNaN(e7[1]), C, 0.250000 * C + 0.750000 * e7[1]), e7[1])
+	e8:	if(EndOfMonth, if(IsNaN(e8[1]), C, 0.222222 * C + 0.777778 * e8[1]), e8[1])
+	e9:	if(EndOfMonth, if(IsNaN(e9[1]), C, 0.200000 * C + 0.800000 * e9[1]), e9[1])
+	e10:	if(EndOfMonth, if(IsNaN(e10[1]), C, 0.181818 * C + 0.818182 * e10[1]), e10[1])
+	e11:	if(EndOfMonth, if(IsNaN(e11[1]), C, 0.166667 * C + 0.833333 * e11[1]), e11[1])
+	e12:	if(EndOfMonth, if(IsNaN(e12[1]), C, 0.153846 * C + 0.846154 * e12[1]), e12[1])
+	e13:	if(EndOfMonth, if(IsNaN(e13[1]), C, 0.142857 * C + 0.857143 * e13[1]), e13[1])
+	e14:	if(EndOfMonth, if(IsNaN(e14[1]), C, 0.133333 * C + 0.866667 * e14[1]), e14[1])
+	e15:	if(EndOfMonth, if(IsNaN(e15[1]), C, 0.125000 * C + 0.875000 * e15[1]), e15[1])
+	e16:	if(EndOfMonth, if(IsNaN(e16[1]), C, 0.117647 * C + 0.882353 * e16[1]), e16[1])
+
+	// share of the 13 time-series momentum models that are long
+	tsShare:	(if(m0 / m4 - 1 > 0, 1, 0) + if(m0 / m5 - 1 > 0, 1, 0) + if(m0 / m6 - 1 > 0, 1, 0) + if(m0 / m7 - 1 > 0, 1, 0) + if(m0 / m8 - 1 > 0, 1, 0) + if(m0 / m9 - 1 > 0, 1, 0) + if(m0 / m10 - 1 > 0, 1, 0) + if(m0 / m11 - 1 > 0, 1, 0) + if(m0 / m12 - 1 > 0, 1, 0) + if(m0 / m13 - 1 > 0, 1, 0) + if(m0 / m14 - 1 > 0, 1, 0) + if(m0 / m15 - 1 > 0, 1, 0) + if(m0 / m16 - 1 > 0, 1, 0)) / 13
+
+	// share of the 13 moving-average models that are long
+	smaShare:	(if(m0 > (m0 + m1 + m2 + m3) / 4, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4) / 5, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5) / 6, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6) / 7, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7) / 8, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8) / 9, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9) / 10, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10) / 11, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11) / 12, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11 + m12) / 13, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11 + m12 + m13) / 14, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11 + m12 + m13 + m14) / 15, 1, 0) + if(m0 > (m0 + m1 + m2 + m3 + m4 + m5 + m6 + m7 + m8 + m9 + m10 + m11 + m12 + m13 + m14 + m15) / 16, 1, 0)) / 13
+
+	// share of the 13 EWMA models that are long
+	ewShare:	(if(m0 > e4, 1, 0) + if(m0 > e5, 1, 0) + if(m0 > e6, 1, 0) + if(m0 > e7, 1, 0) + if(m0 > e8, 1, 0) + if(m0 > e9, 1, 0) + if(m0 > e10, 1, 0) + if(m0 > e11, 1, 0) + if(m0 > e12, 1, 0) + if(m0 > e13, 1, 0) + if(m0 > e14, 1, 0) + if(m0 > e15, 1, 0) + if(m0 > e16, 1, 0)) / 13
+
+	spyWt:	if(blend = 2, tsShare, if(blend = 3, smaShare, if(blend = 4, ewShare, (tsShare + smaShare + ewShare) / 3)))
+	ready:	NoNan(m16)
+	spyWtX:	Extern($SPY, spyWt)	// the trend signals are computed on SPY and read by both holdings
+	tgt:	if(?Symbol = "SPY", 100 * spyWtX, if(?Symbol = "BIL", 100 * (1 - spyWtX), 0))
+
+Strategy:	EnsembleTrend
+	DynamicSizing:	True	// Quantity is the target weight; both holdings are reset to target each month
+	QtyType:	Percent
+	Quantity:	if(InList("univ") and EndOfMonth and ready, tgt, nan)	// month-end signal, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	InList("benchmark")
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

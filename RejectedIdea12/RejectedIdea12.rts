@@ -1,0 +1,107 @@
+Notes:
+	Rejected idea #12: Tactical Risk Rotation using the signaling power of Treasuries (TRRS), as described by Michael Gayed and Charles Bilello.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Michael A. Gayed, CFA and Charles Bilello, CMT, "An Intermarket Approach to Tactical Risk Rotation:
+	Using the Signaling Power of Treasuries to Generate Alpha and Enhance Asset Allocation", 2014
+	(NAAIM Wagner Award paper). https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2431022
+
+THE IDEA
+	The paper argues that the relative total return of intermediate and long-dated US Treasuries is an
+	early gauge of conditions that favour stocks or bonds. When the 10-year Treasury beats the 30-year
+	Treasury over a month, investors are leaning towards growth and risk-taking; when the 30-year does
+	better, investors are moving defensively.
+	On the last trading day of each month, using month-end total-return closes:
+	  - If the 7-10 year Treasury ETF (IEF) returned more than the 20+ year Treasury ETF (TLT) over the
+	    month just ended, hold the S&P 500 (SPY) for the next month.
+	  - Otherwise hold Treasuries for the next month: IEF (the paper's "TRRS 10") or TLT ("TRRS 30").
+	The whole portfolio is held in one of the two. Orders are filled at the next day's open.
+
+CHOICES THE SOURCE LEAVES OPEN (see README.md)
+	- IEF and TLT are used as the 10-year and 30-year Treasury signals, as the paper suggests for ETF use.
+	- SPY is used for the stock market.
+	- The default defensive holding is IEF (TRRS 10); bondPick = 2 selects TLT (TRRS 30).
+	- If the two Treasury returns are exactly equal, the portfolio holds Treasuries.
+	- Fills at the next open after the month-end signal.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), plus the Fed Funds
+	effective rate (%FFYE).
+	Imports from 2002-07-26, when IEF and TLT start. The test starts on 3 September 2002, the first
+	trading day after the first month-end that has a full prior month of IEF and TLT returns.
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea12.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,IEF,TLT {"univ"}
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	2002-07-26
+	EndDate:	Latest
+	SaveAs:	RejectedIdea12.rtd
+
+Settings:
+	DataFile:	RejectedIdea12.rtd
+	StartDate:	2002-09-03
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #12"
+	SaveTestListAs:	?scriptpath?/RejectedIdea12_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea12_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea12_equity.csv
+
+Parameters:
+	bondPick:	1	// 1 = hold IEF when defensive (TRRS 10, default), 2 = hold TLT when defensive (TRRS 30)
+	reverse:	0	// 0 = published rule (default), 1 = reversed signal control
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// month-end total-return closes: m0 = latest month-end, m1 = the month-end before
+	m0:	if(EndOfMonth, C, m0[1])
+	m1:	if(EndOfMonth, m0[1], m1[1])
+	iefM0:	Extern($IEF, m0)
+	iefM1:	Extern($IEF, m1)
+	tltM0:	Extern($TLT, m0)
+	tltM1:	Extern($TLT, m1)
+	riskOn:	if(reverse = 1, iefM0 / iefM1 < tltM0 / tltM1, iefM0 / iefM1 > tltM0 / tltM1)
+	isDef:	if(bondPick = 2, ?Symbol = "TLT", ?Symbol = "IEF")	// the defensive Treasury holding
+	ready:	NoNan(iefM1) and NoNan(tltM1)
+	tgt:	if(?Symbol = "SPY", if(riskOn, 100, 0), if(isDef, if(riskOn, 0, 100), 0))
+
+Strategy:	TreasuryRotation
+	DynamicSizing:	True	// Quantity is the target weight; holdings are reset to target each month
+	QtyType:	Percent
+	Quantity:	if(InList("univ") and EndOfMonth and ready, tgt, nan)	// month-end signal, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	InList("benchmark")
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

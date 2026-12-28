@@ -19,6 +19,7 @@ This is a sample script series to demonstrate the tests as described. All care t
 | 9 | Rejected idea #9: Protective Asset Allocation (PAA) | [RejectedIdea9](RejectedIdea9/) | |
 | 10 | Rejected idea #10: Adaptive Asset Allocation (AAA) | [RejectedIdea10](RejectedIdea10/) | |
 | 11 | Rejected idea #11: Ensemble trend-following on US equities (SPY) | [RejectedIdea11](RejectedIdea11/) | |
+| 12 | Rejected idea #12: Tactical Risk Rotation using the signaling power of Treasuries (TRRS) | [RejectedIdea12](RejectedIdea12/) | |
 
 ## Notes
 

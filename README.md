@@ -21,6 +21,7 @@ This is a sample script series to demonstrate the tests as described. All care t
 | 11 | Rejected idea #11: Ensemble trend-following on US equities (SPY) | [RejectedIdea11](RejectedIdea11/) | |
 | 12 | Rejected idea #12: Tactical Risk Rotation using the signaling power of Treasuries (TRRS) | [RejectedIdea12](RejectedIdea12/) | |
 | 13 | Rejected idea #13: Lethargic Asset Allocation (LAA) | [RejectedIdea13](RejectedIdea13/) | |
+| 14 | Rejected idea #14: Countercyclical Asset Allocation | [RejectedIdea14](RejectedIdea14/) | |
 
 ## Notes
 

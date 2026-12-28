@@ -1,0 +1,133 @@
+Notes:
+	Rejected idea #13: Lethargic Asset Allocation (LAA), as described by Wouter J. Keller.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Wouter J. Keller, "Growth-Trend Timing and 60-40 Variations: Lethargic Asset Allocation (LAA)", 2019.
+	https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3498092
+	Growth-Trend Timing is from Philosophical Economics (2016).
+
+THE IDEA
+	Three quarters of the portfolio is held all the time: 25% US large-cap value (IWD), 25% gold (GLD)
+	and 25% intermediate Treasuries (IEF). The last quarter holds the Nasdaq 100 (QQQ), and moves to
+	short-term Treasuries (SHY) only when both the economy and the stock market look weak.
+	On the last trading day of each month:
+	  - Unemployment is rising if the latest published US unemployment rate is above its average over
+	    the last 12 monthly readings. The rate for a month is published early in the next month, so the
+	    latest reading available at a month-end is the one for the previous month.
+	  - The market is falling if the S&P 500 (SPY) month-end close is below its average of the last 10
+	    month-end closes.
+	  - If both are true, the tactical quarter holds SHY for the next month. Otherwise it holds QQQ.
+	The portfolio is reset to 25% each at every month-end. Orders are filled at the next day's open.
+
+CHOICES THE SOURCE LEAVES OPEN (see README.md)
+	- The unemployment rate is the revised series as Norgate stores it, not the figure first published.
+	- The portfolio is rebalanced to 25% each every month, as in the author's test.
+	- Fills at the next open after the month-end signal.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), the US unemployment
+	rate (#UNEMP) from Norgate's economic data, and the Fed Funds effective rate (%FFYE).
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea13.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	IWD,GLD,IEF,QQQ,SHY {"univ"}
+	IncludeList:	SPY
+	IncludeList:	#UNEMP
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	2003-01-02
+	EndDate:	Latest
+	SaveAs:	RejectedIdea13.rtd
+
+Settings:
+	DataFile:	RejectedIdea13.rtd
+	StartDate:	2005-09-01
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #13"
+	SaveTestListAs:	?scriptpath?/RejectedIdea13_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea13_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea13_equity.csv
+
+Parameters:
+	mode:	1	// 1 = LAA as published (default), 2 = static control (always QQQ), 3 = reversed signal control
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// month-end closes of SPY: s0 = latest month-end, s9 = nine month-ends earlier
+	spyC:	Extern($SPY, C)
+	s0:	if(EndOfMonth, spyC, s0[1])
+	s1:	if(EndOfMonth, s0[1], s1[1])
+	s2:	if(EndOfMonth, s1[1], s2[1])
+	s3:	if(EndOfMonth, s2[1], s3[1])
+	s4:	if(EndOfMonth, s3[1], s4[1])
+	s5:	if(EndOfMonth, s4[1], s5[1])
+	s6:	if(EndOfMonth, s5[1], s6[1])
+	s7:	if(EndOfMonth, s6[1], s7[1])
+	s8:	if(EndOfMonth, s7[1], s8[1])
+	s9:	if(EndOfMonth, s8[1], s9[1])
+	spySMA10:	(s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9) / 10
+	mktDown:	s0 < spySMA10
+	// unemployment: latest value known on each day, sampled at month-ends (u0 = latest month-end)
+	ue:	Extern($#UNEMP, C)
+	u0:	if(EndOfMonth, ue, u0[1])
+	u1:	if(EndOfMonth, u0[1], u1[1])
+	u2:	if(EndOfMonth, u1[1], u2[1])
+	u3:	if(EndOfMonth, u2[1], u3[1])
+	u4:	if(EndOfMonth, u3[1], u4[1])
+	u5:	if(EndOfMonth, u4[1], u5[1])
+	u6:	if(EndOfMonth, u5[1], u6[1])
+	u7:	if(EndOfMonth, u6[1], u7[1])
+	u8:	if(EndOfMonth, u7[1], u8[1])
+	u9:	if(EndOfMonth, u8[1], u9[1])
+	u10:	if(EndOfMonth, u9[1], u10[1])
+	u11:	if(EndOfMonth, u10[1], u11[1])
+	u12:	if(EndOfMonth, u11[1], u12[1])
+	// Norgate dates each monthly unemployment reading inside its own month, before it is released
+	// early in the next month, so the latest published reading at a month-end is the previous month-end sample (u1)
+	ueSMA12:	(u1 + u2 + u3 + u4 + u5 + u6 + u7 + u8 + u9 + u10 + u11 + u12) / 12
+	ueUp:	u1 > ueSMA12
+	bearGT:	ueUp and mktDown
+	defensive:	Extern($SPY, if(mode = 2, 0, if(mode = 3, NOT bearGT, bearGT)))	// read from SPY so every fund uses the same signal
+	ready:	NoNan(s9) and NoNan(u12)
+	isTac:	if(defensive, ?Symbol = "SHY", ?Symbol = "QQQ")
+	tgt:	if(?Symbol = "IWD" or ?Symbol = "GLD" or ?Symbol = "IEF", 25, if(isTac, 25, 0))
+
+Strategy:	LAA
+	DynamicSizing:	True	// Quantity is the target weight; holdings are reset to target each month
+	QtyType:	Percent
+	Quantity:	if(InList("univ") and EndOfMonth and Extern($SPY, ready), tgt, nan)	// month-end signal, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	InList("benchmark")
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True

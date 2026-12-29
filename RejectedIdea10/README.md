@@ -51,11 +51,15 @@ Interactive Brokers fixed pricing for US stocks and ETFs:
 | Parameter | Values | Effect |
 |---|---|---|
 | wMode | 1 (default), 2 or 3 | weighting of the five selected ETFs: 1 = minimum variance (AAA), 2 = equal weight (control), 3 = inverse volatility (control) |
-| topN | 5 (default) | number of ETFs selected by momentum |
+| topN | 1 to 10 (default 5) | number of ETFs selected by momentum (whole numbers) |
 | momLen | 126 (default) | momentum lookback in trading days |
 | covLen | 60 (default) | covariance and volatility window in trading days |
 | costOn | 1 (default) or 0 | 1 = net of costs, 0 = before costs |
 | commMult | 1 (default) or 2 | 2 = doubled commission |
+
+`topN` can be any whole number from 1 to 10 for equal weighting (`wMode` = 2) and inverse-volatility weighting (`wMode` = 3). Inverse-volatility weighting divides each selected ETF's inverse volatility by the sum over all selected ETFs. Minimum-variance weighting (`wMode` = 1) is solved for five ETFs and always selects the top five, whatever `topN` is set to. All simulated results below use the default `topN` = 5.
+
+Thanks to @HFTArchitecture for spotting an issue in how the script weighted the selected ETFs when topN was above five, which this version fixes.
 
 ## Expected results (SIMULATED)
 

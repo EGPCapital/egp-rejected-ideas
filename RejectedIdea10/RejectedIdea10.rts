@@ -14,7 +14,9 @@ THE IDEA
 	minimum-variance weighting based on recent volatility and correlation.
 	On the last trading day of each month:
 	  - Momentum of each ETF: close / close momLen trading days earlier - 1 (momLen = 126, about 6 months).
-	  - Select the topN (5) ETFs with the highest momentum.
+	  - Select the topN (default 5) ETFs with the highest momentum.
+	    Minimum-variance weighting (wMode = 1) always uses five ETFs. Equal weighting (wMode = 2) and
+	    inverse-volatility weighting (wMode = 3) support topN from 1 to 10.
 	  - Estimate the covariance matrix of the selected ETFs' daily returns over the last covLen (60) trading days.
 	  - Set the weights of the selected ETFs to the long-only, fully invested minimum-variance portfolio
 	    (weights >= 0, summing to 100%).
@@ -78,7 +80,7 @@ Settings:
 
 Parameters:
 	wMode:	1	// weighting of the selected ETFs: 1 = minimum variance (default), 2 = equal weight (control), 3 = inverse volatility (control)
-	topN:	5	// number of ETFs selected by momentum
+	topN:	5	// number of ETFs selected by momentum, 1 to 10; always 5 when wMode = 1 (minimum variance)
 	momLen:	126	// momentum lookback in trading days
 	covLen:	60	// covariance / volatility window in trading days
 	costOn:	1	// 1 = net of costs, 0 = before costs
@@ -90,10 +92,12 @@ Data:
 	// 6-month momentum: close / close momLen trading days earlier - 1
 	mom:	C / C[momLen] - 1
 	rk:	#Rank if(InList("univ"), mom, nan)
-	sel:	InList("univ") and rk <= topN
+	// minimum-variance weighting is solved for five ETFs; the control weightings use topN as set
+	nSel:	if(wMode = 1, 5, topN)
+	sel:	InList("univ") and rk <= nSel
 	// position of this ETF in the fixed universe order (1..10)
 	uidx:	1 * (?Symbol = "SPY") + 2 * (?Symbol = "VGK") + 3 * (?Symbol = "EWJ") + 4 * (?Symbol = "EEM") + 5 * (?Symbol = "VNQ") + 6 * (?Symbol = "RWX") + 7 * (?Symbol = "IEF") + 8 * (?Symbol = "TLT") + 9 * (?Symbol = "DBC") + 10 * (?Symbol = "GLD")
-	// slot of this ETF among the selected ETFs, in universe order (1..topN); 0 if not selected
+	// slot of this ETF among the selected ETFs, in universe order (1..nSel); 0 if not selected
 	slot:	if(sel, 1 + if(uidx > 1, Extern($SPY, sel), 0) + if(uidx > 2, Extern($VGK, sel), 0) + if(uidx > 3, Extern($EWJ, sel), 0) + if(uidx > 4, Extern($EEM, sel), 0) + if(uidx > 5, Extern($VNQ, sel), 0) + if(uidx > 6, Extern($RWX, sel), 0) + if(uidx > 7, Extern($IEF, sel), 0) + if(uidx > 8, Extern($TLT, sel), 0) + if(uidx > 9, Extern($DBC, sel), 0) + if(uidx > 10, Extern($GLD, sel), 0), 0)
 
 	// rolling 60-day covariance of daily returns, from recursive cumulative sums
@@ -269,16 +273,12 @@ Data:
 	csQ:	if(IsNaN(csQ[1]), 0, csQ[1]) + if(not IsNaN(ret), ret * ret, 0)
 	csQL:	csQ[covLen]
 	sd:	Sqr((csQ - csQL) / covLen - ((csR - csRL) / covLen) ^ 2)
-	iv1:	if(Extern($SPY, slot) = 1, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 1, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 1, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 1, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 1, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 1, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 1, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 1, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 1, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 1, 1 / Extern($GLD, sd), 0)
-	iv2:	if(Extern($SPY, slot) = 2, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 2, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 2, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 2, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 2, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 2, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 2, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 2, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 2, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 2, 1 / Extern($GLD, sd), 0)
-	iv3:	if(Extern($SPY, slot) = 3, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 3, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 3, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 3, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 3, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 3, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 3, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 3, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 3, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 3, 1 / Extern($GLD, sd), 0)
-	iv4:	if(Extern($SPY, slot) = 4, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 4, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 4, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 4, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 4, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 4, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 4, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 4, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 4, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 4, 1 / Extern($GLD, sd), 0)
-	iv5:	if(Extern($SPY, slot) = 5, 1 / Extern($SPY, sd), 0) + if(Extern($VGK, slot) = 5, 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, slot) = 5, 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, slot) = 5, 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, slot) = 5, 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, slot) = 5, 1 / Extern($RWX, sd), 0) + if(Extern($IEF, slot) = 5, 1 / Extern($IEF, sd), 0) + if(Extern($TLT, slot) = 5, 1 / Extern($TLT, sd), 0) + if(Extern($DBC, slot) = 5, 1 / Extern($DBC, sd), 0) + if(Extern($GLD, slot) = 5, 1 / Extern($GLD, sd), 0)
-	ivSum:	iv1 + iv2 + iv3 + iv4 + iv5
+	// sum of inverse volatilities over every selected ETF, for any nSel
+	ivSum:	if(Extern($SPY, sel), 1 / Extern($SPY, sd), 0) + if(Extern($VGK, sel), 1 / Extern($VGK, sd), 0) + if(Extern($EWJ, sel), 1 / Extern($EWJ, sd), 0) + if(Extern($EEM, sel), 1 / Extern($EEM, sd), 0) + if(Extern($VNQ, sel), 1 / Extern($VNQ, sd), 0) + if(Extern($RWX, sel), 1 / Extern($RWX, sd), 0) + if(Extern($IEF, sel), 1 / Extern($IEF, sd), 0) + if(Extern($TLT, sel), 1 / Extern($TLT, sd), 0) + if(Extern($DBC, sel), 1 / Extern($DBC, sd), 0) + if(Extern($GLD, sel), 1 / Extern($GLD, sd), 0)
 
 	// target weight of this ETF, in percent
 	wMV:	if(sel, if(slot = 1, mv1, 0) + if(slot = 2, mv2, 0) + if(slot = 3, mv3, 0) + if(slot = 4, mv4, 0) + if(slot = 5, mv5, 0), 0)
-	wIV:	if(sel, (if(slot = 1, iv1, 0) + if(slot = 2, iv2, 0) + if(slot = 3, iv3, 0) + if(slot = 4, iv4, 0) + if(slot = 5, iv5, 0)) / ivSum, 0)
+	wIV:	if(sel, (1 / sd) / ivSum, 0)
 	wEW:	if(sel, 1 / topN, 0)
 	w:	100 * if(wMode = 1, wMV, if(wMode = 2, wEW, wIV))
 

@@ -1,0 +1,98 @@
+Notes:
+	Rejected idea #15: All Weather (All Seasons) portfolio, as described by Ray Dalio to Tony Robbins.
+	This is a sample script to demonstrate the test as described. All care taken, but no responsibility accepted. Not financial advice.
+	All results are SIMULATED backtests, not live trading, and are not a recommendation to buy or sell anything.
+	Past performance is not a reliable indicator of future performance.
+	Results will differ with other data vendors, universes, date ranges or cost assumptions.
+
+SOURCE
+	Ray Dalio's simplified All Weather allocation for individual investors, as set out by Tony Robbins in
+	"MONEY Master the Game" (2014), where it is called the All Seasons portfolio, and in Robbins's
+	article of 18 November 2014. Bridgewater's own All Weather fund uses leverage and is not tested here.
+
+THE IDEA
+	Hold a fixed mix chosen to balance risk across rising and falling growth and inflation:
+	  30% US stocks (SPY)
+	  40% long-term US Treasuries (TLT)
+	  15% intermediate US Treasuries (IEF)
+	   7.5% gold (GLD)
+	   7.5% commodities (DBC)
+	The mix is bought on the first day of the test and reset to these weights on the last trading day of
+	each year. Orders are filled at the next day's open.
+
+CHOICES THE SOURCE LEAVES OPEN (see README.md)
+	- Robbins says the mix "must be regularly rebalanced", at least once a year. The default rebalances
+	  once a year, at the year-end close.
+	- Funds: SPY, TLT, IEF, GLD and DBC, the usual ETF stand-ins for the five parts.
+	- Fills at the next open after the rebalance signal.
+
+DATA
+	Norgate Data US ETFs, daily bars, TotalReturn adjustment (dividends reinvested), and the Fed Funds
+	effective rate (%FFYE).
+	USD account of USD 1,000,000, compounded. Idle cash earns Fed Funds minus 0.5%.
+
+COSTS (Interactive Brokers fixed pricing, US stocks/ETFs)
+	Commission: USD 0.005 per share, minimum USD 1, maximum 1% of trade value, per fill.
+	Slippage: 0.05% of the fill price per fill.
+	Set costOn to 0 to see results before costs, or commMult to 2 to double the commission.
+
+TO RUN
+	Requires RealTest and a Norgate Data US stocks/ETF subscription (Norgate Data Updater running).
+	Open this script, run Import (creates RejectedIdea15.rtd), then run Test. Never run it with -orders.
+
+Import:
+	DataSource:	Norgate
+	Adjustment:	TotalReturn
+	IncludeList:	SPY,TLT,IEF,GLD,DBC,AGG {"univ"}
+	IncludeList:	%FFYE
+	IncludeList:	SPY {"benchmark"}
+	StartDate:	2006-02-06
+	EndDate:	Latest
+	SaveAs:	RejectedIdea15.rtd
+
+Settings:
+	DataFile:	RejectedIdea15.rtd
+	StartDate:	2006-02-06
+	EndDate:	Latest
+	BarSize:	Daily
+	AccountSize:	1000000
+	Currency:	USD
+	AccountType:	Margin
+	RiskFreeRateSym:	%FFYE
+	CashIntPct:	-0.5
+	MarginIntPct:	1.5
+	TestName:	"Rejected idea #15"
+	SaveTestListAs:	?scriptpath?/RejectedIdea15_results.csv
+	SaveTradesAs:	?scriptpath?/RejectedIdea15_trades.csv
+	SaveStatsAs:	?scriptpath?/RejectedIdea15_equity.csv
+
+Parameters:
+	mode:	1	// 1 = All Weather, yearly rebalance (default), 2 = All Weather, monthly rebalance, 3 = 60/40 control (60% SPY, 40% AGG, yearly)
+	costOn:	1	// 1 = net of costs, 0 = before costs
+	commMult:	1	// 2 = doubled commission
+
+Data:
+	// the first bar of the test buys the starting mix; after that, rebalance on the chosen schedule
+	firstBar:	Extern($DBC, BarNum) = 1	// first bar of DBC, the last of the five funds to list: the first day of the test
+	rebalDay:	if(mode = 2, EndOfMonth, EndOfYear)
+	doReb:	firstBar or rebalDay
+	awW:	Select(?Symbol = "SPY", 30, ?Symbol = "TLT", 40, ?Symbol = "IEF", 15, ?Symbol = "GLD", 7.5, ?Symbol = "DBC", 7.5, 0)
+	p6040W:	Select(?Symbol = "SPY", 60, ?Symbol = "AGG", 40, 0)
+	tgt:	if(mode = 3, p6040W, awW)
+
+Strategy:	AllWeather
+	DynamicSizing:	True	// Quantity is the target weight; holdings are reset to target on each rebalance day
+	QtyType:	Percent
+	Quantity:	if(InList("univ") and doReb, tgt, nan)	// signal at the close, filled at the next open; nan = no change
+	Reduce:	0.01 * S.Alloc	// trim a buy slightly if costs leave too little cash
+	MaxExposure:	100
+	Commission:	costOn * commMult * Min(Max(1, 0.005 * Shares), 0.01 * Shares * FillPrice)
+	Slippage:	costOn * 0.0005 * FillPrice
+	Compounded:	True
+
+Benchmark:	SPY_BuyHold
+	Side:	Long
+	EntrySetup:	InList("benchmark")
+	Quantity:	100
+	QtyType:	Percent
+	Compounded:	True
